@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+.turbo
+pnpm-lock.yaml
+plan.md
+AGENTS.md
+.env
+.env.*
+!.env.example

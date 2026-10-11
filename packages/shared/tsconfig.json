@@ -1,0 +1,4 @@
+{
+  "extends": "@togethertune/typescript-config/library.json",
+  "include": ["src"]
+}

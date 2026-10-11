@@ -1,0 +1,42 @@
+import { z } from "zod";
+
+import {
+  DISPLAY_NAME_MAX_LENGTH,
+  ROOM_NAME_MAX_LENGTH,
+  USERNAME_MAX_LENGTH,
+  USERNAME_MIN_LENGTH,
+} from "../constants";
+
+export const usernameSchema = z
+  .string()
+  .trim()
+  .min(USERNAME_MIN_LENGTH, {
+    message: `Username must be at least ${USERNAME_MIN_LENGTH} characters.`,
+  })
+  .max(USERNAME_MAX_LENGTH, {
+    message: `Username must be at most ${USERNAME_MAX_LENGTH} characters.`,
+  })
+  .regex(/^[a-z0-9_]+$/, {
+    message: "Username can only contain lowercase letters, numbers, and underscores.",
+  })
+  .transform((value) => value.toLowerCase());
+
+export const displayNameSchema = z
+  .string()
+  .trim()
+  .min(1, { message: "Display name is required." })
+  .max(DISPLAY_NAME_MAX_LENGTH, {
+    message: `Display name must be at most ${DISPLAY_NAME_MAX_LENGTH} characters.`,
+  });
+
+export const roomNameSchema = z
+  .string()
+  .trim()
+  .min(1, { message: "Room name is required." })
+  .max(ROOM_NAME_MAX_LENGTH, {
+    message: `Room name must be at most ${ROOM_NAME_MAX_LENGTH} characters.`,
+  });
+
+export type Username = z.infer<typeof usernameSchema>;
+export type DisplayName = z.infer<typeof displayNameSchema>;
+export type RoomName = z.infer<typeof roomNameSchema>;
