@@ -9,6 +9,7 @@ import { LoadingState } from "../components/ui/LoadingState";
 import { InvitePanel } from "../features/rooms/InvitePanel";
 import { getRoom, listRoomMembers } from "../features/rooms/api";
 import { roomKeys } from "../features/rooms/keys";
+import { useRealtimePresence } from "../features/presence/useRealtimePresence";
 import { useAuth } from "../features/auth/useAuth";
 
 export function RoomPage() {
@@ -26,6 +27,8 @@ export function RoomPage() {
     queryFn: () => listRoomMembers(roomId ?? ""),
     enabled: Boolean(roomId),
   });
+
+  const presence = useRealtimePresence(roomId ?? "", user?.id ?? "");
 
   if (roomQuery.isPending || membersQuery.isPending) {
     return <LoadingState label="Loading room" />;
@@ -64,6 +67,9 @@ export function RoomPage() {
   const currentMember = members.find((member) => member.user_id === user?.id);
   const isOwner = currentMember?.role === "owner";
 
+  const onlineUserIds = new Set(presence.map((session) => session.userId));
+  const onlineCount = members.filter((member) => onlineUserIds.has(member.user_id)).length;
+
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-1">
@@ -71,11 +77,11 @@ export function RoomPage() {
         <h1 className="text-2xl font-semibold text-zinc-50">{room.name}</h1>
         <p className="text-sm text-zinc-400">
           {members.length}/{room.max_members} member
-          {room.max_members === 1 ? "" : "s"}
+          {room.max_members === 1 ? "" : "s"} · {onlineCount} online
         </p>
       </header>
 
-      <MembersList members={members} currentUserId={user?.id} />
+      <MembersList members={members} currentUserId={user?.id} onlineUserIds={onlineUserIds} />
 
       {isOwner ? <InvitePanel roomId={room.id} /> : null}
 
