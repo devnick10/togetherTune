@@ -9,7 +9,7 @@ export function getSupabaseClient(): SupabaseClient | null {
     return null;
   }
 
-  client ??= createClient(supabaseEnv.url, supabaseEnv.anonKey, {
+  client ??= createClient(supabaseEnv.url, supabaseEnv.publishableKey, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
@@ -24,7 +24,7 @@ export function requireSupabaseClient(): SupabaseClient {
   const existing = getSupabaseClient();
   if (!existing) {
     throw new Error(
-      "Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env file.",
+      "Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in your .env file.",
     );
   }
   return existing;

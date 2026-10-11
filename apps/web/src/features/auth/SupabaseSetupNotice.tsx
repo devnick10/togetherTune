@@ -11,7 +11,7 @@ export function SupabaseSetupNotice() {
 
 # then set:
 VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your-anon-key`}</code>
+VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key`}</code>
       </pre>
       <p className="text-sm text-zinc-400">
         Only the public anon key belongs here. Never put the service-role key or any other secret in

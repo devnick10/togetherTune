@@ -17,7 +17,7 @@ supabase db reset      # applies migrations in supabase/migrations and seed.sql
 
 ```sh
 VITE_SUPABASE_URL=http://127.0.0.1:54321
-VITE_SUPABASE_ANON_KEY=<local anon key>
+VITE_SUPABASE_PUBLISHABLE_KEY=<local anon key>
 ```
 
 ## Migrations
@@ -47,7 +47,7 @@ disable email confirmation in the Supabase Auth settings.
 
 - Row Level Security is enabled on `public.profiles`. Only authenticated users
   can read profiles, and users can update only their own row.
-- The browser uses the public anon key only. The service-role key must never be
-  placed in a `VITE_*` variable or shipped to the client.
+- The browser uses the public publishable (anon) key only. The service-role key
+  must never be placed in a `VITE_*` variable or shipped to the client.
 - Profile creation runs in a `security definer` trigger with an empty
   `search_path`.
