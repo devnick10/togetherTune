@@ -37,6 +37,17 @@ export const roomNameSchema = z
     message: `Room name must be at most ${ROOM_NAME_MAX_LENGTH} characters.`,
   });
 
+export const inviteCodeSchema = z
+  .string()
+  .trim()
+  .min(8, { message: "Invite code must be at least 8 characters." })
+  .max(36, { message: "Invite code must be at most 36 characters." })
+  .regex(/^[a-f0-9]+$/i, {
+    message: "Invite code can only contain letters and numbers.",
+  })
+  .transform((value) => value.toLowerCase());
+
 export type Username = z.infer<typeof usernameSchema>;
 export type DisplayName = z.infer<typeof displayNameSchema>;
 export type RoomName = z.infer<typeof roomNameSchema>;
+export type InviteCode = z.infer<typeof inviteCodeSchema>;

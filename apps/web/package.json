@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.117.3",
+    "@tanstack/react-query": "5.104.1",
     "@togethertune/shared": "workspace:*",
     "clsx": "2.1.1",
     "react": "19.2.8",
