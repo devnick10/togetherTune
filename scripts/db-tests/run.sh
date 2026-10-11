@@ -84,14 +84,21 @@ SQL
 echo "Running playback SQL assertions..."
 psql_run -f - < "$SCRIPT_DIR/10-playback.sql"
 
+echo "Running queue SQL assertions..."
+psql_run -f - < "$SCRIPT_DIR/20-queue.sql"
+
 ALICE="00000000-0000-0000-0000-000000000001"
 CAROL="00000000-0000-0000-0000-000000000003"
 
 echo "Checking RLS row visibility..."
+m5_room="$(psql_query <<SQL
+select id::text from public.rooms where name = 'M5 Sync Room' limit 1;
+SQL
+)"
 alice_rows="$(psql_query <<SQL
 set role authenticated;
 set request.jwt.claim.sub = '$ALICE';
-select count(*) from public.room_playback;
+select count(*) from public.room_playback where room_id = '$m5_room';
 SQL
 )"
 if [ "$alice_rows" = "1" ]; then ok "member sees their room's playback row"; else fail "member row visibility (got '$alice_rows')"; fi
@@ -99,7 +106,7 @@ if [ "$alice_rows" = "1" ]; then ok "member sees their room's playback row"; els
 carol_rows="$(psql_query <<SQL
 set role authenticated;
 set request.jwt.claim.sub = '$CAROL';
-select count(*) from public.room_playback;
+select count(*) from public.room_playback where room_id = '$m5_room';
 SQL
 )"
 if [ "$carol_rows" = "0" ]; then ok "non-member sees no playback rows"; else fail "non-member row visibility (got '$carol_rows')"; fi
@@ -159,8 +166,99 @@ else
   fail "concurrency (rcs=$rc_a,$rc_b rev=$race_rev)"
 fi
 
+echo "Checking queue RLS row visibility..."
+alice_queue_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+select count(*) from public.shared_tracks;
+SQL
+)"
+if [ "$alice_queue_rows" -gt 0 ] 2>/dev/null; then ok "member sees their rooms' queue entries"; else fail "member queue row visibility (got '$alice_queue_rows')"; fi
+
+carol_queue_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$CAROL';
+select count(*) from public.shared_tracks;
+SQL
+)"
+if [ "$carol_queue_rows" = "0" ]; then ok "non-member sees no queue entries"; else fail "non-member queue row visibility (got '$carol_queue_rows')"; fi
+
+carol_queue_rev_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$CAROL';
+select count(*) from public.room_queue;
+SQL
+)"
+if [ "$carol_queue_rev_rows" = "0" ]; then ok "non-member sees no queue revisions"; else fail "non-member queue revision visibility (got '$carol_queue_rev_rows')"; fi
+
+echo "Checking direct queue writes are blocked by RLS..."
+if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$CAROL';
+insert into public.shared_tracks (room_id, track_id, added_by, position)
+values ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'sample-tone-440', '$CAROL', 1);
+SQL
+then
+  fail "non-member direct queue insert allowed"
+else
+  ok "non-member direct queue insert denied"
+fi
+
+echo "Checking concurrent queue enqueues serialize on the advisory lock..."
+queue_room="$(psql_query <<SQL
+set request.jwt.claim.sub = '$ALICE';
+select id::text from public.create_room('Race Queue Room');
+SQL
+)"
+out_q_a="$(mktemp)"
+out_q_b="$(mktemp)"
+docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >"$out_q_a" 2>&1 <<SQL &
+set request.jwt.claim.sub = '$ALICE';
+select public.enqueue_track('$queue_room', 0, 'sample-tone-220');
+SQL
+pid_q_a=$!
+docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >"$out_q_b" 2>&1 <<SQL &
+set request.jwt.claim.sub = '$ALICE';
+select public.enqueue_track('$queue_room', 0, 'sample-tone-220');
+SQL
+pid_q_b=$!
+set +e
+wait "$pid_q_a"
+rc_q_a=$?
+wait "$pid_q_b"
+rc_q_b=$?
+set -e
+rm -f "$out_q_a" "$out_q_b"
+
+q_successes=0
+q_conflicts=0
+for rc in "$rc_q_a" "$rc_q_b"; do
+  if [ "$rc" -eq 0 ]; then q_successes=$((q_successes + 1)); fi
+  if [ "$rc" -ne 0 ]; then q_conflicts=$((q_conflicts + 1)); fi
+done
+q_count="$(psql_query <<SQL
+select count(*) from public.shared_tracks where room_id = '$queue_room';
+SQL
+)"
+q_rev="$(psql_query <<SQL
+select revision from public.room_queue where room_id = '$queue_room';
+SQL
+)"
+q_count="$(printf '%s' "$q_count" | tr -d '[:space:]' || true)"
+q_rev="$(printf '%s' "$q_rev" | tr -d '[:space:]' || true)"
+q_pos="$(psql_query <<SQL
+select position from public.shared_tracks where room_id = '$queue_room';
+SQL
+)"
+q_pos="$(printf '%s' "$q_pos" | tr -d '[:space:]' || true)"
+if [ "$q_successes" -eq 1 ] && [ "$q_conflicts" -eq 1 ] && [ "$q_count" = "1" ] && [ "$q_rev" = "1" ] && [ "$q_pos" = "1" ]; then
+  ok "two concurrent baseline enqueues yield exactly one appended entry and one conflict"
+else
+  fail "queue concurrency (rcs=$rc_q_a,$rc_q_b count=$q_count rev=$q_rev pos=$q_pos)"
+fi
+
 if [ "$failures" -eq 0 ]; then
-  echo "All playback DB tests passed."
+  echo "All playback + queue DB tests passed."
 else
   echo "$failures check(s) failed." >&2
   exit 1

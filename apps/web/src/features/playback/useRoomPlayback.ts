@@ -25,7 +25,20 @@ export interface PlaybackControls {
   resync: () => void;
 }
 
-export function useRoomPlayback(roomId: string | undefined) {
+export interface RoomPlaybackOptions {
+  /**
+   * Invoked when the current track reaches its natural end. Return true when the
+   * callback handled the event (e.g. auto-advanced to the next queue entry);
+   * otherwise the default pause-at-end behavior runs.
+   */
+  onTrackNaturalEnd?: (currentTrackId: string | null) => boolean;
+}
+
+type NaturalEndHandler = (currentTrackId: string | null) => boolean;
+
+const neverHandledTrackEnd: NaturalEndHandler = () => false;
+
+export function useRoomPlayback(roomId: string | undefined, options?: RoomPlaybackOptions) {
   const [state, setState] = useState<PlaybackState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [realtimeStatus, setRealtimeStatus] = useState<ChannelStatus | "UNKNOWN">("UNKNOWN");
@@ -33,6 +46,13 @@ export function useRoomPlayback(roomId: string | undefined) {
   const stateRef = useRef<PlaybackState | null>(null);
   const optimisticRef = useRef<PlaybackState | null>(null);
   const adapterRef = useRef<SampleAudioAdapter | null>(null);
+  const naturalEndRef = useRef<NaturalEndHandler>(
+    options?.onTrackNaturalEnd ?? neverHandledTrackEnd,
+  );
+
+  useEffect(() => {
+    naturalEndRef.current = options?.onTrackNaturalEnd ?? neverHandledTrackEnd;
+  }, [options?.onTrackNaturalEnd]);
 
   const setStateAndRef = useCallback((next: PlaybackState) => {
     stateRef.current = next;
@@ -138,7 +158,11 @@ export function useRoomPlayback(roomId: string | undefined) {
 
     const adapter = new SampleAudioAdapter();
     adapter.setOnEnded(() => {
-      const track = getSampleTrack(stateRef.current?.trackId);
+      const currentTrackId = stateRef.current?.trackId ?? null;
+      const track = getSampleTrack(currentTrackId);
+      if (naturalEndRef.current(currentTrackId)) {
+        return;
+      }
       if (track) {
         sendCommand({ status: "paused", seekTo: track.durationMs });
       }

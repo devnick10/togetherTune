@@ -1,8 +1,10 @@
-import { SAMPLE_TRACKS, getSampleTrack } from "@togethertune/shared";
+import { SAMPLE_TRACKS, getSampleTrack, nextQueueEntry } from "@togethertune/shared";
 import { useEffect, useState } from "react";
 
 import { estimatedPosition } from "../../features/playback/state";
 import { useRoomPlayback } from "../../features/playback/useRoomPlayback";
+import { useRoomQueue } from "../../features/queue/useRoomQueue";
+import { QueuePanel } from "./QueuePanel";
 
 function formatPosition(ms: number): string {
   const totalSeconds = ms <= 0 ? 0 : Math.floor(ms / 1000);
@@ -16,7 +18,17 @@ type PlaybackBarProps = {
 };
 
 export function PlaybackBar({ roomId }: PlaybackBarProps) {
-  const { state, error, isLive, controls } = useRoomPlayback(roomId);
+  const queue = useRoomQueue(roomId);
+  const { state, error, isLive, controls } = useRoomPlayback(roomId, {
+    onTrackNaturalEnd: (currentTrackId) => {
+      const next = nextQueueEntry(queue.snapshot?.entries ?? [], currentTrackId);
+      if (!next) {
+        return false;
+      }
+      controls.startTrack(next.trackId);
+      return true;
+    },
+  });
   const [scrub, setScrub] = useState<number | null>(null);
   const [, setTick] = useState(0);
 
@@ -60,127 +72,155 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
   }
 
   const isPlaying = state.status === "playing";
+  const playNext = queue.snapshot ? nextQueueEntry(queue.snapshot.entries, state.trackId) : null;
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-zinc-800 bg-zinc-900/60 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-zinc-100">Room playback</h2>
-        <span
-          className={`flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-            isLive ? "bg-emerald-500/15 text-emerald-300" : "bg-zinc-800 text-zinc-500"
-          }`}
-          role="status"
-          aria-label={isLive ? "Live" : "Reconnecting"}
-        >
+    <>
+      <section className="flex flex-col gap-4 rounded-lg border border-zinc-800 bg-zinc-900/60 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-zinc-100">Room playback</h2>
           <span
-            className={`h-1.5 w-1.5 rounded-full ${isLive ? "bg-emerald-400" : "bg-zinc-600"}`}
-          />
-          {isLive ? "Live" : "Reconnecting"}
-        </span>
-      </div>
-
-      {state.status === "idle" || !state.trackId ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-xs text-zinc-400">No track playing. Start a sample tone.</p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {SAMPLE_TRACKS.map((sample) => (
-              <button
-                key={sample.id}
-                type="button"
-                onClick={() => controls.startTrack(sample.id)}
-                className="flex flex-col gap-0.5 rounded-md border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-left transition-colors hover:border-violet-700 hover:bg-violet-950/30"
-              >
-                <span className="text-sm text-zinc-100">{sample.name}</span>
-                <span className="text-[11px] text-zinc-500">
-                  {formatPosition(sample.durationMs)}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="truncate text-sm font-medium text-zinc-100">
-              {track?.name ?? "Unknown track"}
-            </p>
+            className={`flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+              isLive ? "bg-emerald-500/15 text-emerald-300" : "bg-zinc-800 text-zinc-500"
+            }`}
+            role="status"
+            aria-label={isLive ? "Live" : "Reconnecting"}
+          >
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                isPlaying ? "bg-emerald-500/15 text-emerald-300" : "bg-zinc-800 text-zinc-400"
-              }`}
-            >
-              {isPlaying ? "Playing" : "Paused"}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={isPlaying ? controls.pause : controls.play}
-              aria-label={isPlaying ? "Pause" : "Play"}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-600 text-white transition-colors hover:bg-violet-500"
-            >
-              {isPlaying ? (
-                <span className="flex h-3.5 w-3.5 items-center justify-center gap-0.5">
-                  <span className="h-full w-1 rounded-sm bg-current" />
-                  <span className="h-full w-1 rounded-sm bg-current" />
-                </span>
-              ) : (
-                <svg viewBox="0 0 14 14" className="h-4 w-4 fill-current" aria-hidden="true">
-                  <path d="M2.5 1.2a1 1 0 0 1 1.52-.85l9.1 5.8a1 1 0 0 1 0 1.7l-9.1 5.8a1 1 0 0 1-1.52-.85V1.2Z" />
-                </svg>
-              )}
-            </button>
-
-            <input
-              type="range"
-              min={0}
-              max={Math.max(duration, 1)}
-              step={500}
-              value={Math.min(shown, Math.max(duration, 1))}
-              aria-label="Playback position"
-              disabled={isDragging ? false : !track}
-              onChange={(event) => setScrub(Number(event.target.value))}
-              onPointerDown={() => setScrub(estimated)}
-              onPointerUp={() => {
-                if (scrub !== null) {
-                  controls.seekTo(scrub);
-                }
-                setScrub(null);
-              }}
-              onKeyUp={() => {
-                if (scrub !== null) {
-                  controls.seekTo(scrub);
-                  setScrub(null);
-                }
-              }}
-              className="h-1.5 w-full cursor-pointer accent-violet-500"
+              className={`h-1.5 w-1.5 rounded-full ${isLive ? "bg-emerald-400" : "bg-zinc-600"}`}
             />
-
-            <span className="shrink-0 text-xs tabular-nums text-zinc-400">
-              {formatPosition(isDragging ? shown : estimated)} / {formatPosition(duration)}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex items-center gap-2 text-xs text-zinc-400">
-              Switch track
-              <select
-                value={state.trackId}
-                onChange={(event) => controls.startTrack(event.target.value)}
-                className="rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-200"
-              >
-                {SAMPLE_TRACKS.map((sample) => (
-                  <option key={sample.id} value={sample.id}>
-                    {sample.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span className="text-[11px] tabular-nums text-zinc-600">rev {state.revision}</span>
-          </div>
+            {isLive ? "Live" : "Reconnecting"}
+          </span>
         </div>
-      )}
-    </section>
+
+        {state.status === "idle" || !state.trackId ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-xs text-zinc-400">No track playing. Start a sample tone.</p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {SAMPLE_TRACKS.map((sample) => (
+                <button
+                  key={sample.id}
+                  type="button"
+                  onClick={() => controls.startTrack(sample.id)}
+                  className="flex flex-col gap-0.5 rounded-md border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-left transition-colors hover:border-violet-700 hover:bg-violet-950/30"
+                >
+                  <span className="text-sm text-zinc-100">{sample.name}</span>
+                  <span className="text-[11px] text-zinc-500">
+                    {formatPosition(sample.durationMs)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="truncate text-sm font-medium text-zinc-100">
+                {track?.name ?? "Unknown track"}
+              </p>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  isPlaying ? "bg-emerald-500/15 text-emerald-300" : "bg-zinc-800 text-zinc-400"
+                }`}
+              >
+                {isPlaying ? "Playing" : "Paused"}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={isPlaying ? controls.pause : controls.play}
+                aria-label={isPlaying ? "Pause" : "Play"}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-600 text-white transition-colors hover:bg-violet-500"
+              >
+                {isPlaying ? (
+                  <span className="flex h-3.5 w-3.5 items-center justify-center gap-0.5">
+                    <span className="h-full w-1 rounded-sm bg-current" />
+                    <span className="h-full w-1 rounded-sm bg-current" />
+                  </span>
+                ) : (
+                  <svg viewBox="0 0 14 14" className="h-4 w-4 fill-current" aria-hidden="true">
+                    <path d="M2.5 1.2a1 1 0 0 1 1.52-.85l9.1 5.8a1 1 0 0 1 0 1.7l-9.1 5.8a1 1 0 0 1-1.52-.85V1.2Z" />
+                  </svg>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => playNext && controls.startTrack(playNext.trackId)}
+                disabled={!playNext}
+                aria-label="Play next queue track"
+                title="Play next queue track"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-700 text-zinc-300 transition-colors hover:border-violet-700 hover:text-violet-300 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <svg viewBox="0 0 16 16" className="h-4 w-4 fill-current" aria-hidden="true">
+                  <path d="M3 2.5a1 1 0 0 1 1.51-.86l8 5a1 1 0 0 1 0 1.72l-8 5A1 1 0 0 1 3 12.5v-10Z" />
+                  <path d="M12.5 1.5h1.2a.8.8 0 0 1 .8.8v11a.8.8 0 0 1-.8.8h-1.2a.8.8 0 0 1-.8-.8v-11a.8.8 0 0 1 .8-.8Z" />
+                </svg>
+              </button>
+
+              <input
+                type="range"
+                min={0}
+                max={Math.max(duration, 1)}
+                step={500}
+                value={Math.min(shown, Math.max(duration, 1))}
+                aria-label="Playback position"
+                disabled={isDragging ? false : !track}
+                onChange={(event) => setScrub(Number(event.target.value))}
+                onPointerDown={() => setScrub(estimated)}
+                onPointerUp={() => {
+                  if (scrub !== null) {
+                    controls.seekTo(scrub);
+                  }
+                  setScrub(null);
+                }}
+                onKeyUp={() => {
+                  if (scrub !== null) {
+                    controls.seekTo(scrub);
+                    setScrub(null);
+                  }
+                }}
+                className="h-1.5 w-full cursor-pointer accent-violet-500"
+              />
+
+              <span className="shrink-0 text-xs tabular-nums text-zinc-400">
+                {formatPosition(isDragging ? shown : estimated)} / {formatPosition(duration)}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-xs text-zinc-400">
+                Switch track
+                <select
+                  value={state.trackId}
+                  onChange={(event) => controls.startTrack(event.target.value)}
+                  className="rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-200"
+                >
+                  {SAMPLE_TRACKS.map((sample) => (
+                    <option key={sample.id} value={sample.id}>
+                      {sample.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span className="text-[11px] tabular-nums text-zinc-600">rev {state.revision}</span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <QueuePanel
+        snapshot={queue.snapshot}
+        isPending={queue.isPending}
+        error={queue.error}
+        isLive={queue.isLive}
+        onEnqueue={queue.controls.enqueue}
+        onRemove={queue.controls.remove}
+        onReorder={queue.controls.reorder}
+        onResync={queue.controls.resync}
+      />
+    </>
   );
 }
