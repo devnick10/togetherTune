@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { LeaveRoomButton } from "../components/rooms/LeaveRoomButton";
 import { MembersList } from "../components/rooms/MembersList";
+import { PlaybackBar } from "../components/playback/PlaybackBar";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ErrorState } from "../components/ui/ErrorState";
 import { LoadingState } from "../components/ui/LoadingState";
@@ -80,6 +81,8 @@ export function RoomPage() {
           {room.max_members === 1 ? "" : "s"} · {onlineCount} online
         </p>
       </header>
+
+      <PlaybackBar roomId={room.id} />
 
       <MembersList members={members} currentUserId={user?.id} onlineUserIds={onlineUserIds} />
 

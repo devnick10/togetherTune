@@ -1,0 +1,236 @@
+import { getSampleTrack } from "@togethertune/shared";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { requireSupabaseClient } from "../../lib/supabase";
+import { SampleAudioAdapter } from "./adapter";
+import { updateRoomPlayback, getRoomPlayback } from "./api";
+import { getPlaybackErrorMessage } from "./errors";
+import {
+  anticipatedState,
+  buildUpdateArgs,
+  idleState,
+  normalizeServerRow,
+  samePlayback,
+} from "./state";
+import type { PlaybackCommand, PlaybackState, ServerPlaybackRow } from "./types";
+
+type ChannelStatus = "SUBSCRIBED" | "CONNECTED" | "CLOSED" | "CHANNEL_ERROR" | "TIMED_OUT";
+
+export interface PlaybackControls {
+  play: () => void;
+  pause: () => void;
+  seekTo: (positionMs: number) => void;
+  startTrack: (trackId: string) => void;
+  resync: () => void;
+}
+
+export function useRoomPlayback(roomId: string | undefined) {
+  const [state, setState] = useState<PlaybackState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<ChannelStatus | "UNKNOWN">("UNKNOWN");
+
+  const stateRef = useRef<PlaybackState | null>(null);
+  const optimisticRef = useRef<PlaybackState | null>(null);
+  const adapterRef = useRef<SampleAudioAdapter | null>(null);
+
+  const setStateAndRef = useCallback((next: PlaybackState) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
+
+  const syncAdapter = useCallback((next: PlaybackState) => {
+    const adapter = adapterRef.current;
+    if (!adapter) {
+      return;
+    }
+    if (!next.trackId || next.status === "idle") {
+      if (adapter.isPlaying()) {
+        adapter.pause();
+      }
+      return;
+    }
+    if (next.status === "playing") {
+      adapter.loadTrack(next.trackId);
+      if (next.positionMs > 0) {
+        adapter.seek(next.positionMs);
+      }
+      adapter.play();
+    } else {
+      adapter.loadTrack(next.trackId);
+      if (next.positionMs > 0) {
+        adapter.seek(next.positionMs);
+      }
+      adapter.pause();
+    }
+  }, []);
+
+  const resyncFromServer = useCallback(async () => {
+    if (!roomId) {
+      return;
+    }
+    try {
+      const row = await getRoomPlayback(roomId);
+      const next = normalizeServerRow(row);
+      const current = stateRef.current;
+      if (!current || next.revision >= current.revision) {
+        setStateAndRef(next);
+        optimisticRef.current = null;
+        syncAdapter(next);
+      }
+    } catch (err) {
+      setError(getPlaybackErrorMessage(err));
+    }
+  }, [roomId, setStateAndRef, syncAdapter]);
+
+  const sendCommand = useCallback(
+    (command: PlaybackCommand) => {
+      const current = stateRef.current;
+      if (!current) {
+        return;
+      }
+      let args;
+      try {
+        args = buildUpdateArgs(current, command);
+      } catch (err) {
+        setError(getPlaybackErrorMessage(err));
+        return;
+      }
+
+      const anticipated = anticipatedState(current, args);
+      optimisticRef.current = anticipated;
+      setStateAndRef(anticipated);
+      setError(null);
+      syncAdapter(anticipated);
+
+      void updateRoomPlayback(args)
+        .then((row) => {
+          if (optimisticRef.current === anticipated) {
+            optimisticRef.current = null;
+          }
+          setStateAndRef(normalizeServerRow(row));
+        })
+        .catch((err) => {
+          if (optimisticRef.current === anticipated) {
+            optimisticRef.current = null;
+          }
+          void resyncFromServer();
+          setError(getPlaybackErrorMessage(err));
+        });
+    },
+    [resyncFromServer, setStateAndRef, syncAdapter],
+  );
+
+  useEffect(() => {
+    if (!roomId) {
+      return;
+    }
+    const adapter = new SampleAudioAdapter();
+    adapter.setOnEnded(() => {
+      const track = getSampleTrack(stateRef.current?.trackId);
+      if (track) {
+        sendCommand({ status: "paused", seekTo: track.durationMs });
+      }
+    });
+    adapterRef.current = adapter;
+
+    const client = requireSupabaseClient();
+    void resyncFromServer();
+
+    const synced = () => {
+      void resyncFromServer();
+    };
+
+    const getRow = (
+      /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+      payload: any,
+    ): { row: ServerPlaybackRow; deleted: boolean } => {
+      if (payload.eventType === "DELETE") {
+        return { row: payload.old as ServerPlaybackRow, deleted: true };
+      }
+      return { row: (payload.new ?? payload.old) as ServerPlaybackRow, deleted: false };
+    };
+
+    const channel = client
+      .channel(`playback:${roomId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "room_playback",
+          filter: `room_id=eq.${roomId}`,
+        },
+        (payload) => {
+          const { row, deleted } = getRow(payload);
+          const current = stateRef.current;
+          if (deleted) {
+            if (current && current.revision > 0) {
+              const idle = idleState(roomId);
+              setStateAndRef(idle);
+              optimisticRef.current = null;
+              syncAdapter(idle);
+            }
+            return;
+          }
+          const next = normalizeServerRow(row);
+          const optimistic = optimisticRef.current;
+          if (optimistic && samePlayback(next, optimistic)) {
+            optimisticRef.current = null;
+            setStateAndRef(next);
+            return;
+          }
+          if (current && next.revision < current.revision) {
+            return;
+          }
+          if (current && next.revision === current.revision && samePlayback(next, current)) {
+            return;
+          }
+          setStateAndRef(next);
+          optimisticRef.current = null;
+          syncAdapter(next);
+        },
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          synced();
+        }
+        setRealtimeStatus(status);
+      });
+
+    return () => {
+      adapter.destroy();
+      adapterRef.current = null;
+      void client.removeChannel(channel);
+    };
+  }, [resyncFromServer, roomId, sendCommand, setStateAndRef, syncAdapter]);
+
+  const controls = useMemo<PlaybackControls>(
+    () => ({
+      play: () => {
+        if (stateRef.current?.status !== "playing") {
+          sendCommand({ status: "playing" });
+        }
+      },
+      pause: () => {
+        if (stateRef.current?.status === "playing") {
+          sendCommand({ status: "paused" });
+        }
+      },
+      seekTo: (positionMs) =>
+        sendCommand({
+          status: stateRef.current?.status === "playing" ? "playing" : "paused",
+          seekTo: positionMs,
+        }),
+      startTrack: (trackId) => sendCommand({ status: "playing", track: trackId }),
+      resync: () => void resyncFromServer(),
+    }),
+    [resyncFromServer, sendCommand],
+  );
+
+  return {
+    state,
+    error,
+    isLive: realtimeStatus === "SUBSCRIBED",
+    controls,
+  };
+}
