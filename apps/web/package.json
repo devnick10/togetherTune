@@ -12,10 +12,13 @@
   },
   "dependencies": {
     "@togethertune/shared": "workspace:*",
+    "clsx": "2.1.1",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "react-router": "8.4.0"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.3.3",
     "@togethertune/eslint-config": "workspace:*",
     "@togethertune/typescript-config": "workspace:*",
     "@types/node": "26.4.1",
@@ -23,6 +26,7 @@
     "@types/react-dom": "19.2.5",
     "@vitejs/plugin-react": "6.1.2",
     "eslint": "10.9.1",
+    "tailwindcss": "4.3.3",
     "typescript": "7.0.2",
     "vite": "8.3.4"
   }

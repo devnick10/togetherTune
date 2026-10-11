@@ -1,47 +1,16 @@
-:root {
-  color-scheme: dark;
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
-}
+@import "tailwindcss";
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  html {
+    color-scheme: dark;
+  }
 
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-}
+  body {
+    @apply bg-zinc-950 text-zinc-100 antialiased;
+  }
 
-body {
-  background-color: #0b0b0f;
-  color: #f4f4f5;
-}
-
-.app-shell {
-  display: flex;
-  min-height: 100%;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 2rem;
-  text-align: center;
-}
-
-.app-shell h1 {
-  margin: 0;
-  font-size: clamp(2rem, 6vw, 3rem);
-}
-
-.app-shell__note {
-  color: #a1a1aa;
+  :focus-visible {
+    outline: 2px solid var(--color-violet-400);
+    outline-offset: 2px;
+  }
 }
