@@ -115,6 +115,63 @@ export function samePlayback(a: PlaybackState, b: PlaybackState): boolean {
   );
 }
 
+export interface AdoptionDecision {
+  /** Whether the incoming event should replace the current state. */
+  adopt: boolean;
+  /** True when the event is the echo of the caller's own optimistic write. */
+  isOwnEcho: boolean;
+}
+
+/**
+ * Decide whether a realtime event should replace the current state.
+ *
+ * Realtime can deliver events out of order relative to an optimistic write or
+ * a reconnect resync. We never let an event move the playhead backwards:
+ *  * An event matching the in-flight optimistic write is our own echo.
+ *  * A strictly older revision is ignored.
+ *  * An equal revision with identical content is a duplicate, ignored.
+ *  * Anything else (newer, or equal-revision but different content from a
+ *    concurrent claimant) is adopted.
+ */
+export function shouldAdoptEvent(
+  current: PlaybackState | null,
+  optimistic: PlaybackState | null,
+  next: PlaybackState,
+): AdoptionDecision {
+  if (optimistic && samePlayback(next, optimistic)) {
+    return { adopt: true, isOwnEcho: true };
+  }
+  if (current && next.revision < current.revision) {
+    return { adopt: false, isOwnEcho: false };
+  }
+  if (current && next.revision === current.revision && samePlayback(next, current)) {
+    return { adopt: false, isOwnEcho: false };
+  }
+  return { adopt: true, isOwnEcho: false };
+}
+
+/**
+ * Decide whether an RPC response may be applied. The HTTP response for our own
+ * write can resolve after a newer state has already been adopted (from the
+ * realtime channel); committing it would regress the playhead, so we only
+ * apply the response when it is not older than the state we already hold.
+ */
+export function shouldCommitRpcResult(
+  current: PlaybackState | null,
+  committed: PlaybackState,
+): boolean {
+  if (!current) {
+    return true;
+  }
+  if (committed.revision < current.revision) {
+    return false;
+  }
+  if (committed.revision === current.revision && !samePlayback(committed, current)) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Estimate the current playhead. While playing, extrapolate for drift using
  * the server anchor corrected for clock skew; cap at the track duration.

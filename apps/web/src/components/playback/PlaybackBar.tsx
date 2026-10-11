@@ -1,5 +1,5 @@
 import { SAMPLE_TRACKS, getSampleTrack } from "@togethertune/shared";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { estimatedPosition } from "../../features/playback/state";
 import { useRoomPlayback } from "../../features/playback/useRoomPlayback";
@@ -18,6 +18,15 @@ type PlaybackBarProps = {
 export function PlaybackBar({ roomId }: PlaybackBarProps) {
   const { state, error, isLive, controls } = useRoomPlayback(roomId);
   const [scrub, setScrub] = useState<number | null>(null);
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    if (state?.status !== "playing") {
+      return;
+    }
+    const id = window.setInterval(() => setTick((tick) => tick + 1), 500);
+    return () => window.clearInterval(id);
+  }, [state?.status]);
 
   const track = getSampleTrack(state?.trackId);
   const duration = track?.durationMs ?? 0;

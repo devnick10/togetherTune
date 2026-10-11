@@ -1,7 +1,7 @@
 import { getSampleTrack } from "@togethertune/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { requireSupabaseClient } from "../../lib/supabase";
+import { getSupabaseClient } from "../../lib/supabase";
 import { SampleAudioAdapter } from "./adapter";
 import { updateRoomPlayback, getRoomPlayback } from "./api";
 import { getPlaybackErrorMessage } from "./errors";
@@ -10,7 +10,8 @@ import {
   buildUpdateArgs,
   idleState,
   normalizeServerRow,
-  samePlayback,
+  shouldAdoptEvent,
+  shouldCommitRpcResult,
 } from "./state";
 import type { PlaybackCommand, PlaybackState, ServerPlaybackRow } from "./types";
 
@@ -75,6 +76,7 @@ export function useRoomPlayback(roomId: string | undefined) {
       if (!current || next.revision >= current.revision) {
         setStateAndRef(next);
         optimisticRef.current = null;
+        setError(null);
         syncAdapter(next);
       }
     } catch (err) {
@@ -103,11 +105,15 @@ export function useRoomPlayback(roomId: string | undefined) {
       syncAdapter(anticipated);
 
       void updateRoomPlayback(args)
-        .then((row) => {
+        .then((committedRow) => {
+          const committed = normalizeServerRow(committedRow);
           if (optimisticRef.current === anticipated) {
             optimisticRef.current = null;
           }
-          setStateAndRef(normalizeServerRow(row));
+          if (shouldCommitRpcResult(stateRef.current, committed)) {
+            setStateAndRef(committed);
+            setError(null);
+          }
         })
         .catch((err) => {
           if (optimisticRef.current === anticipated) {
@@ -124,6 +130,12 @@ export function useRoomPlayback(roomId: string | undefined) {
     if (!roomId) {
       return;
     }
+    const client = getSupabaseClient();
+    if (!client) {
+      setError("Supabase is not configured.");
+      return;
+    }
+
     const adapter = new SampleAudioAdapter();
     adapter.setOnEnded(() => {
       const track = getSampleTrack(stateRef.current?.trackId);
@@ -133,7 +145,6 @@ export function useRoomPlayback(roomId: string | undefined) {
     });
     adapterRef.current = adapter;
 
-    const client = requireSupabaseClient();
     void resyncFromServer();
 
     const synced = () => {
@@ -168,26 +179,24 @@ export function useRoomPlayback(roomId: string | undefined) {
               const idle = idleState(roomId);
               setStateAndRef(idle);
               optimisticRef.current = null;
+              setError(null);
               syncAdapter(idle);
             }
             return;
           }
           const next = normalizeServerRow(row);
-          const optimistic = optimisticRef.current;
-          if (optimistic && samePlayback(next, optimistic)) {
+          const decision = shouldAdoptEvent(current, optimisticRef.current, next);
+          if (!decision.adopt) {
+            return;
+          }
+          if (decision.isOwnEcho) {
             optimisticRef.current = null;
-            setStateAndRef(next);
-            return;
-          }
-          if (current && next.revision < current.revision) {
-            return;
-          }
-          if (current && next.revision === current.revision && samePlayback(next, current)) {
-            return;
+          } else {
+            optimisticRef.current = null;
+            syncAdapter(next);
           }
           setStateAndRef(next);
-          optimisticRef.current = null;
-          syncAdapter(next);
+          setError(null);
         },
       )
       .subscribe((status) => {

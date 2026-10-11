@@ -9,6 +9,8 @@ import {
   idleState,
   isNewerRevision,
   normalizeServerRow,
+  shouldAdoptEvent,
+  shouldCommitRpcResult,
 } from "./state";
 import type { PlaybackState, ServerPlaybackRow } from "./types";
 
@@ -162,6 +164,148 @@ describe("isNewerRevision", () => {
     expect(isNewerRevision(current, 6)).toBe(true);
     expect(isNewerRevision(current, 5)).toBe(false);
     expect(isNewerRevision(current, 4)).toBe(false);
+  });
+});
+
+describe("shouldAdoptEvent", () => {
+  it("treats an event matching the optimistic write as our own echo", () => {
+    const optimistic = state({
+      revision: 2,
+      status: "playing",
+      trackId: "sample-tone-440",
+      positionMs: 0,
+      optimistic: true,
+    });
+    const echo = state({
+      revision: 2,
+      status: "playing",
+      trackId: "sample-tone-440",
+      positionMs: 0,
+    });
+    expect(shouldAdoptEvent(state({ revision: 1 }), optimistic, echo)).toEqual({
+      adopt: true,
+      isOwnEcho: true,
+    });
+  });
+
+  it("ignores stale events older than the current state", () => {
+    const current = state({
+      revision: 3,
+      status: "playing",
+      trackId: "sample-tone-440",
+      positionMs: 10,
+    });
+    const stale = state({
+      revision: 2,
+      status: "paused",
+      trackId: "sample-tone-440",
+      positionMs: 5,
+    });
+    expect(shouldAdoptEvent(current, null, stale)).toMatchObject({ adopt: false });
+  });
+
+  it("ignores duplicate identical events", () => {
+    const current = state({
+      revision: 3,
+      status: "paused",
+      trackId: "sample-tone-440",
+      positionMs: 25,
+    });
+    const dup = state({
+      revision: 3,
+      status: "paused",
+      trackId: "sample-tone-440",
+      positionMs: 25,
+    });
+    expect(shouldAdoptEvent(current, null, dup)).toMatchObject({ adopt: false });
+  });
+
+  it("adopts newer events", () => {
+    const current = state({ revision: 3 });
+    const next = state({
+      revision: 4,
+      status: "playing",
+      trackId: "sample-tone-220",
+      positionMs: 1,
+    });
+    expect(shouldAdoptEvent(current, null, next)).toMatchObject({ adopt: true, isOwnEcho: false });
+  });
+
+  it("adopts an equal-revision event with different content from a racing client", () => {
+    const current = state({
+      revision: 4,
+      status: "playing",
+      trackId: "sample-tone-440",
+      positionMs: 30,
+    });
+    const racer = state({
+      revision: 4,
+      status: "paused",
+      trackId: "sample-tone-440",
+      positionMs: 30,
+    });
+    expect(shouldAdoptEvent(current, null, racer)).toMatchObject({ adopt: true });
+  });
+});
+
+describe("shouldCommitRpcResult", () => {
+  it("does not regress when the RPC response is older than the state we adopted", () => {
+    const newer = state({
+      revision: 3,
+      status: "paused",
+      trackId: "sample-tone-220",
+      positionMs: 9,
+    });
+    const staleRpc = state({
+      revision: 2,
+      status: "paused",
+      trackId: "sample-tone-220",
+      positionMs: 9,
+    });
+    expect(shouldCommitRpcResult(newer, staleRpc)).toBe(false);
+  });
+
+  it("does not apply a same-revision response that disagrees with current content", () => {
+    const current = state({
+      revision: 2,
+      status: "playing",
+      trackId: "sample-tone-440",
+      positionMs: 12,
+    });
+    const conflicting = state({
+      revision: 2,
+      status: "playing",
+      trackId: "sample-tone-440",
+      positionMs: 99,
+    });
+    expect(shouldCommitRpcResult(current, conflicting)).toBe(false);
+  });
+
+  it("commits an identical same-revision response", () => {
+    const current = state({
+      revision: 2,
+      status: "playing",
+      trackId: "sample-tone-440",
+      positionMs: 12,
+    });
+    const echo = state({
+      revision: 2,
+      status: "playing",
+      trackId: "sample-tone-440",
+      positionMs: 12,
+    });
+    expect(shouldCommitRpcResult(current, echo)).toBe(true);
+  });
+
+  it("commits a strictly newer RPC response", () => {
+    const current = state({ revision: 2 });
+    const next = state({
+      revision: 3,
+      status: "playing",
+      trackId: "sample-tone-660",
+      positionMs: 0,
+    });
+    expect(shouldCommitRpcResult(current, next)).toBe(true);
   });
 });
 

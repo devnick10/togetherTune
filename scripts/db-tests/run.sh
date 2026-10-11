@@ -56,7 +56,7 @@ trap cleanup EXIT
 
 ready=0
 for _ in $(seq 1 60); do
-  if docker exec "$DB_NAME" pg_isready -U "$DB_USER" >/dev/null 2>&1; then
+  if docker exec "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -c "select 1" >/dev/null 2>&1; then
     ready=1
     break
   fi
@@ -114,6 +114,49 @@ then
   fail "non-member direct insert allowed"
 else
   ok "non-member direct insert denied"
+fi
+
+echo "Checking concurrent writes serialize on the advisory lock..."
+race_room="$(psql_query <<SQL
+set request.jwt.claim.sub = '$ALICE';
+select id::text from public.create_room('Race Room');
+SQL
+)"
+out_a="$(mktemp)"
+out_b="$(mktemp)"
+docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >"$out_a" 2>&1 <<SQL &
+set request.jwt.claim.sub = '$ALICE';
+select public.update_room_playback('$race_room', 0, 'playing', 'sample-tone-660', 0, false);
+SQL
+pid_a=$!
+docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >"$out_b" 2>&1 <<SQL &
+set request.jwt.claim.sub = '$ALICE';
+select public.update_room_playback('$race_room', 0, 'playing', 'sample-tone-660', 0, false);
+SQL
+pid_b=$!
+set +e
+wait "$pid_a"
+rc_a=$?
+wait "$pid_b"
+rc_b=$?
+set -e
+rm -f "$out_a" "$out_b"
+
+successes=0
+conflicts=0
+for rc in "$rc_a" "$rc_b"; do
+  if [ "$rc" -eq 0 ]; then successes=$((successes + 1)); fi
+  if [ "$rc" -ne 0 ]; then conflicts=$((conflicts + 1)); fi
+done
+race_rev="$(psql_query <<SQL
+select revision from public.room_playback where room_id = '$race_room';
+SQL
+)"
+race_rev="$(printf '%s' "$race_rev" | tr -d '[:space:]' || true)"
+if [ "$successes" -eq 1 ] && [ "$conflicts" -eq 1 ] && [ "$race_rev" = "1" ]; then
+  ok "two concurrent baseline writes yield exactly one revision bump and one conflict"
+else
+  fail "concurrency (rcs=$rc_a,$rc_b rev=$race_rev)"
 fi
 
 if [ "$failures" -eq 0 ]; then
