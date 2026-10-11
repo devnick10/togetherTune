@@ -1,21 +1,34 @@
-import { EmptyState } from "../components/ui/EmptyState";
+import { useState } from "react";
+import { useNavigate } from "react-router";
 
-const sections = [
-  {
-    title: "Profile",
-    description: "Display name, username, and avatar editing will be available here.",
-  },
-  {
-    title: "Account",
-    description: "Session and sign-out controls will be available once authentication is added.",
-  },
-  {
-    title: "Music provider",
-    description: "Connected provider status will appear here when a provider adapter exists.",
-  },
-];
+import { Button } from "../components/ui/Button";
+import { EmptyState } from "../components/ui/EmptyState";
+import { getAuthErrorMessage } from "../features/auth/authErrors";
+import { useAuth } from "../features/auth/useAuth";
 
 export function SettingsPage() {
+  const { user, signOut } = useAuth();
+  const navigate = useNavigate();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const displayName =
+    typeof user?.user_metadata?.display_name === "string"
+      ? user.user_metadata.display_name
+      : "Not set";
+
+  async function handleSignOut() {
+    setIsSigningOut(true);
+    setError(null);
+    try {
+      await signOut();
+      navigate("/login", { replace: true });
+    } catch (signOutError) {
+      setError(getAuthErrorMessage(signOutError));
+      setIsSigningOut(false);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
@@ -23,11 +36,43 @@ export function SettingsPage() {
         <p className="text-sm text-zinc-400">Manage your profile and account preferences.</p>
       </header>
 
-      <div className="grid gap-4">
-        {sections.map((section) => (
-          <EmptyState key={section.title} title={section.title} description={section.description} />
-        ))}
-      </div>
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-6">
+        <h2 className="text-base font-semibold text-zinc-100">Profile</h2>
+        <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="text-zinc-500">Display name</dt>
+            <dd className="text-zinc-100">{displayName}</dd>
+          </div>
+          <div>
+            <dt className="text-zinc-500">Email</dt>
+            <dd className="break-all text-zinc-100">{user?.email ?? "Unknown"}</dd>
+          </div>
+        </dl>
+        <p className="mt-4 text-xs text-zinc-500">
+          Editing your profile will be available in a later milestone.
+        </p>
+      </section>
+
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-6">
+        <h2 className="text-base font-semibold text-zinc-100">Account</h2>
+        <p className="mt-2 text-sm text-zinc-400">Sign out of TogetherTune on this device.</p>
+        {error ? (
+          <p
+            role="alert"
+            className="mt-3 rounded-md border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-200"
+          >
+            {error}
+          </p>
+        ) : null}
+        <Button variant="danger" className="mt-4" isLoading={isSigningOut} onClick={handleSignOut}>
+          {isSigningOut ? "Signing out…" : "Sign out"}
+        </Button>
+      </section>
+
+      <EmptyState
+        title="Music provider"
+        description="Connected provider status will appear here when a provider adapter exists."
+      />
     </div>
   );
 }

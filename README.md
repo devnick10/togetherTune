@@ -28,6 +28,10 @@ pnpm dev
 
 The web app runs at http://localhost:5173.
 
+Authentication, the database, and migrations are managed by Supabase. See
+`supabase/README.md` for running the local CLI, applying migrations, and the
+email-confirmation settings.
+
 ## Workspace layout
 
 ```text
