@@ -9,6 +9,8 @@ export {
   sortQueueEntries,
 } from "./playback/queue";
 export type { QueueEntry, QueueSnapshot } from "./playback/queue";
+export { FRIENDSHIP_STATUSES, MAX_HISTORY_LIMIT, NOTIFICATION_TYPES } from "./social/types";
+export type { FriendshipStatus, NotificationType } from "./social/types";
 export { displayNameSchema, inviteCodeSchema, roomNameSchema, usernameSchema } from "./schemas";
 export { emailSchema, passwordSchema } from "./schemas/auth";
 export type { Email, Password } from "./schemas/auth";

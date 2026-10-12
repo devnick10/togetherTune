@@ -6,6 +6,8 @@ import { cn } from "../../lib/cn";
 
 const navItems = [
   { to: "/", label: "Home", end: true },
+  { to: "/people", label: "People", end: false },
+  { to: "/notifications", label: "Notifications", end: false },
   { to: "/settings", label: "Settings", end: false },
 ] as const;
 

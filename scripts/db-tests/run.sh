@@ -87,8 +87,15 @@ psql_run -f - < "$SCRIPT_DIR/10-playback.sql"
 echo "Running queue SQL assertions..."
 psql_run -f - < "$SCRIPT_DIR/20-queue.sql"
 
+echo "Running social SQL assertions..."
+psql_run -f - < "$SCRIPT_DIR/30-social.sql"
+
 ALICE="00000000-0000-0000-0000-000000000001"
+BOB="00000000-0000-0000-0000-000000000002"
 CAROL="00000000-0000-0000-0000-000000000003"
+DAVE="00000000-0000-0000-0000-000000000004"
+ERIN="00000000-0000-0000-0000-000000000005"
+FRANK="00000000-0000-0000-0000-000000000006"
 
 echo "Checking RLS row visibility..."
 m5_room="$(psql_query <<SQL
@@ -257,8 +264,206 @@ else
   fail "queue concurrency (rcs=$rc_q_a,$rc_q_b count=$q_count rev=$q_rev pos=$q_pos)"
 fi
 
+echo "Checking friendship RLS row visibility..."
+friendship_id="$(psql_query <<SQL
+select id::text from public.friendships
+where requester_id = '$ALICE' or addressee_id = '$ALICE'
+limit 1;
+SQL
+)"
+alice_friendship_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+select count(*) from public.friendships where id = '$friendship_id';
+SQL
+)"
+if [ "$alice_friendship_rows" = "1" ]; then ok "participant sees their friendship"; else fail "participant friendship visibility (got '$alice_friendship_rows')"; fi
+
+bob_friendship_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$BOB';
+select count(*) from public.friendships where id = '$friendship_id';
+SQL
+)"
+if [ "$bob_friendship_rows" = "0" ]; then ok "non-participant sees no friendship"; else fail "non-participant friendship visibility (got '$bob_friendship_rows')"; fi
+
+echo "Checking notification RLS row visibility..."
+notification_id="$(psql_query <<SQL
+select id::text from public.notifications
+where user_id = '$DAVE' and type = 'friend_accepted'
+limit 1;
+SQL
+)"
+dave_notification_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$DAVE';
+select count(*) from public.notifications where id = '$notification_id';
+SQL
+)"
+if [ "$dave_notification_rows" = "1" ]; then ok "recipient sees their notification"; else fail "recipient notification visibility (got '$dave_notification_rows')"; fi
+
+erin_notification_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ERIN';
+select count(*) from public.notifications where id = '$notification_id';
+SQL
+)"
+if [ "$erin_notification_rows" = "0" ]; then ok "non-recipient sees no notification"; else fail "non-recipient notification visibility (got '$erin_notification_rows')"; fi
+
+echo "Checking listening-history RLS row visibility..."
+m7_room="$(psql_query <<SQL
+select id::text from public.rooms where name = 'M7 Sync Room' limit 1;
+SQL
+)"
+dave_history_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$DAVE';
+select count(*) from public.listening_history where room_id = '$m7_room';
+SQL
+)"
+if [ "$dave_history_rows" -gt 0 ] 2>/dev/null; then ok "owner sees their listening history"; else fail "owner history visibility (got '$dave_history_rows')"; fi
+
+frank_history_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$FRANK';
+select count(*) from public.listening_history where room_id = '$m7_room';
+SQL
+)"
+if [ "$frank_history_rows" = "0" ]; then ok "non-member sees no listening history"; else fail "non-member history visibility (got '$frank_history_rows')"; fi
+
+echo "Checking direct social writes are blocked by RLS..."
+if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+insert into public.friendships (requester_id, addressee_id, status)
+values ('$ALICE', '$ERIN', 'pending');
+SQL
+then
+  fail "direct friendship insert allowed"
+else
+  ok "direct friendship insert denied"
+fi
+
+if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+insert into public.notifications (user_id, type, actor_id) values ('$ALICE', 'friend_request', '$BOB');
+SQL
+then
+  fail "direct notification insert allowed"
+else
+  ok "direct notification insert denied"
+fi
+
+if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$DAVE';
+insert into public.listening_history (user_id, room_id, track_id)
+values ('$DAVE', '$m7_room', 'sample-tone-440');
+SQL
+then
+  fail "direct listening-history insert allowed"
+else
+  ok "direct listening-history insert denied"
+fi
+
+if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+select public.notify_user('$ALICE'::uuid, 'friend_request', '$BOB'::uuid, '{}'::jsonb);
+SQL
+then
+  fail "notify_user callable by authenticated role"
+else
+  ok "notify_user is not directly callable"
+fi
+
+echo "Checking opposite-direction friend requests serialize on the pair lock..."
+out_fr_a="$(mktemp)"
+out_fr_b="$(mktemp)"
+docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >"$out_fr_a" 2>&1 <<SQL &
+set request.jwt.claim.sub = '$ALICE';
+select public.request_friend('$ERIN');
+SQL
+pid_fr_a=$!
+docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >"$out_fr_b" 2>&1 <<SQL &
+set request.jwt.claim.sub = '$ERIN';
+select public.request_friend('$ALICE');
+SQL
+pid_fr_b=$!
+set +e
+wait "$pid_fr_a"
+rc_fr_a=$?
+wait "$pid_fr_b"
+rc_fr_b=$?
+set -e
+rm -f "$out_fr_a" "$out_fr_b"
+
+fr_successes=0
+fr_conflicts=0
+for rc in "$rc_fr_a" "$rc_fr_b"; do
+  if [ "$rc" -eq 0 ]; then fr_successes=$((fr_successes + 1)); fi
+  if [ "$rc" -ne 0 ]; then fr_conflicts=$((fr_conflicts + 1)); fi
+done
+fr_pair_rows="$(psql_query <<SQL
+select count(*) from public.friendships
+where least(requester_id, addressee_id) = least('$ALICE'::uuid, '$ERIN'::uuid)
+  and greatest(requester_id, addressee_id) = greatest('$ALICE'::uuid, '$ERIN'::uuid);
+SQL
+)"
+fr_pair_rows="$(printf '%s' "$fr_pair_rows" | tr -d '[:space:]' || true)"
+if [ "$fr_successes" -eq 1 ] && [ "$fr_conflicts" -eq 1 ] && [ "$fr_pair_rows" = "1" ]; then
+  ok "simultaneous opposite-direction requests yield one relationship and one rejection"
+else
+  fail "friend-request race (rcs=$rc_fr_a,$rc_fr_b rows=$fr_pair_rows)"
+fi
+
+echo "Checking playback races cannot double-open a listening session..."
+m7_race_room="$(psql_query <<SQL
+set request.jwt.claim.sub = '$ALICE';
+select id::text from public.create_room('M7 Race Room');
+SQL
+)"
+out_h_a="$(mktemp)"
+out_h_b="$(mktemp)"
+docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >"$out_h_a" 2>&1 <<SQL &
+set request.jwt.claim.sub = '$ALICE';
+select public.update_room_playback('$m7_race_room', 0, 'playing', 'sample-tone-440', 0, false);
+SQL
+pid_h_a=$!
+docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >"$out_h_b" 2>&1 <<SQL &
+set request.jwt.claim.sub = '$ALICE';
+select public.update_room_playback('$m7_race_room', 0, 'playing', 'sample-tone-440', 0, false);
+SQL
+pid_h_b=$!
+set +e
+wait "$pid_h_a"
+rc_h_a=$?
+wait "$pid_h_b"
+rc_h_b=$?
+set -e
+rm -f "$out_h_a" "$out_h_b"
+
+h_successes=0
+h_conflicts=0
+for rc in "$rc_h_a" "$rc_h_b"; do
+  if [ "$rc" -eq 0 ]; then h_successes=$((h_successes + 1)); fi
+  if [ "$rc" -ne 0 ]; then h_conflicts=$((h_conflicts + 1)); fi
+done
+h_open_rows="$(psql_query <<SQL
+select count(*) from public.listening_history
+where room_id = '$m7_race_room' and ended_at is null;
+SQL
+)"
+h_open_rows="$(printf '%s' "$h_open_rows" | tr -d '[:space:]' || true)"
+if [ "$h_successes" -eq 1 ] && [ "$h_conflicts" -eq 1 ] && [ "$h_open_rows" = "1" ]; then
+  ok "concurrent plays open exactly one session"
+else
+  fail "listening-history race (rcs=$rc_h_a,$rc_h_b open=$h_open_rows)"
+fi
+
 if [ "$failures" -eq 0 ]; then
-  echo "All playback + queue DB tests passed."
+  echo "All playback, queue, and social DB tests passed."
 else
   echo "$failures check(s) failed." >&2
   exit 1

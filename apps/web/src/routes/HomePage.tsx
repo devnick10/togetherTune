@@ -8,6 +8,8 @@ import { CreateRoomForm } from "../features/rooms/CreateRoomForm";
 import { JoinRoomForm } from "../features/rooms/JoinRoomForm";
 import { listMyRooms } from "../features/rooms/api";
 import { roomKeys } from "../features/rooms/keys";
+import { formatRelativeTime } from "../features/social/state";
+import { useRecentListening } from "../features/social/useRecentListening";
 import { useAuth } from "../features/auth/useAuth";
 
 function getDisplayName(user: { email?: string; user_metadata?: Record<string, unknown> } | null) {
@@ -26,6 +28,8 @@ export function HomePage() {
     queryKey: roomKeys.list(),
     queryFn: listMyRooms,
   });
+
+  const recentListening = useRecentListening();
 
   return (
     <div className="flex flex-col gap-8">
@@ -84,6 +88,51 @@ export function HomePage() {
             {roomsQuery.data.map((room) => (
               <li key={room.id}>
                 <RoomCard room={room} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="recent-listening-heading" className="flex flex-col gap-3">
+        <h2 id="recent-listening-heading" className="text-base font-semibold text-zinc-100">
+          Recently played
+        </h2>
+
+        {recentListening.isPending ? <LoadingState label="Loading your listening history" /> : null}
+
+        {recentListening.isError ? (
+          <ErrorState
+            title="Could not load your listening history"
+            description="Please try again in a moment."
+          />
+        ) : null}
+
+        {recentListening.isSuccess && recentListening.entries.length === 0 ? (
+          <EmptyState
+            title="Nothing played yet"
+            description="Tracks you listen to in a room will show up here."
+          />
+        ) : null}
+
+        {recentListening.isSuccess && recentListening.entries.length > 0 ? (
+          <ul className="flex flex-col gap-2">
+            {recentListening.entries.slice(0, 6).map((entry) => (
+              <li
+                key={entry.id}
+                className="flex items-center justify-between gap-3 rounded-md border border-zinc-800 bg-zinc-900/60 px-3 py-2"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-sm text-zinc-100">{entry.trackTitle}</span>
+                  <span className="block text-xs text-zinc-500">
+                    {formatRelativeTime(entry.startedAt)}
+                  </span>
+                </span>
+                {entry.endedAt === null ? (
+                  <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                    Listening now
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>
