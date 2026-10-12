@@ -28,3 +28,10 @@ create role anon nologin;
 
 grant usage on schema public to anon, authenticated;
 grant usage on schema auth to anon, authenticated;
+
+-- Supabase preinstalls pgcrypto in the `extensions` schema (see the supabase
+-- postgres image: `CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA
+-- extensions;`). Mirror that here so migrations that call extension functions
+-- under `set search_path = ''` behave the same as on the hosted project.
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;

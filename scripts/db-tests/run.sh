@@ -81,6 +81,9 @@ psql_query >/dev/null <<'SQL'
 grant select on all tables in schema public to anon, authenticated;
 SQL
 
+echo "Running invite SQL assertions..."
+psql_run -f - < "$SCRIPT_DIR/05-invites.sql"
+
 echo "Running playback SQL assertions..."
 psql_run -f - < "$SCRIPT_DIR/10-playback.sql"
 
