@@ -10,6 +10,14 @@ const ROOM_ERROR_MESSAGES: ReadonlyArray<{ match: string; message: string }> = [
   { match: "room not active", message: "That room is no longer active." },
   { match: "not owner", message: "Only the room owner can do that." },
   { match: "not a member", message: "You are not a member of that room." },
+  {
+    match: "too many invites",
+    message: "This room already has the maximum number of active invites.",
+  },
+  {
+    match: "rate limited",
+    message: "You're doing that too often. Please wait a few minutes and try again.",
+  },
   { match: "not authenticated", message: "Please sign in to continue." },
   { match: "failed to fetch", message: "Network error. Check your connection and try again." },
   { match: "duplicate key", message: "You are already in this room." },

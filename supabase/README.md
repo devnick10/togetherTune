@@ -45,9 +45,62 @@ disable email confirmation in the Supabase Auth settings.
 
 ## Security notes
 
-- Row Level Security is enabled on `public.profiles`. Only authenticated users
-  can read profiles, and users can update only their own row.
+- Row Level Security is enabled on every application table. The browser holds the
+  public publishable (anon) key only, so it can never read or write rows that RLS
+  does not explicitly allow.
+- All mutations go through `security definer` RPCs that authorize the caller and
+  run with an empty `search_path`. There are no direct client `insert`/`update`/
+  `delete` policies for application data; even ownership changes (for example the
+  room owner's `UPDATE` on `rooms`) are performed by RPCs.
+- Table privileges are granted explicitly. `anon` can read no application table
+  and execute no RPC; `authenticated` is granted `SELECT` on the read-only tables
+  and `EXECUTE` only on the client-facing RPCs. Internal helpers
+  (`check_rate_limit`, `queue_snapshot`, `friendship_pair_key`, the Realtime topic
+  helpers) are not callable by `authenticated`. `public.rate_limit_events` and
+  `public.room_invites` are not readable by any client role.
 - The browser uses the public publishable (anon) key only. The service-role key
-  must never be placed in a `VITE_*` variable or shipped to the client.
+  must never be placed in a `VITE_*` variable or shipped to the client. The app
+  refuses to start if it detects a service-role key in the environment.
 - Profile creation runs in a `security definer` trigger with an empty
   `search_path`.
+
+## Rate limits
+
+Abuse protection is enforced atomically in the database via
+`public.check_rate_limit(action, max, window_seconds)`. Counters are keyed per
+user and action and are consumed only for successful RPC calls:
+
+| Action           | Limit                                                                  |
+| ---------------- | ---------------------------------------------------------------------- |
+| `create_room`    | 10 per user per hour                                                   |
+| `create_invite`  | 20 per user per hour, plus a maximum of 5 outstanding invites per room |
+| `redeem_invite`  | 30 per user per hour                                                   |
+| `request_friend` | 30 per user per hour                                                   |
+
+Rate-limit failures raise the `rate_limited` error code, which the client maps to
+a friendly message. Because counters are incremented inside the same transaction
+as the RPC, a call that fails for another reason rolls back its counter: failed
+redemptions of invalid or expired tokens are not durably counted, so they are not
+rate limited.
+
+## Realtime authorization
+
+Realtime channels are private and authorized by RLS on `realtime.messages`
+(created by `20261012070000_realtime_authorization.sql`):
+
+- Room channels `presence:room:<id>`, `playback:<id>`, and `queue:<id>` require
+  membership in the room.
+- Social channels `social:user:<uid>` are readable only by the owning user.
+
+Applying these migrations is not sufficient on a hosted project. Two dashboard
+settings are required and cannot be set from SQL:
+
+1. **Realtime → Settings → "Allow public access to channels" must be disabled.**
+   With it enabled, clients can join channels without a read policy.
+2. **RLS must be enabled on `realtime.messages`.** The schema is managed by
+   Supabase and is locked against `ALTER TABLE ... ENABLE ROW LEVEL SECURITY`, so
+   this must be toggled in the dashboard. The policies above only take effect once
+   RLS is on.
+
+Until both settings are in place, channels are still joinable by anyone who knows
+the topic, even though the migrations are applied.

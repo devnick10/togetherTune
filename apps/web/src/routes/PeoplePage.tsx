@@ -37,7 +37,7 @@ export function PeoplePage() {
   const queryClient = useQueryClient();
   const currentUserId = user?.id ?? "";
 
-  const { friendships, isPending, isError } = useFriendships();
+  const { friendships, isPending, isError } = useFriendships(currentUserId);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: socialKeys.friends() });

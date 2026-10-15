@@ -76,7 +76,7 @@ export function useRoomQueue(roomId: string | undefined) {
     void refreshQueue();
 
     const channel = client
-      .channel(`queue:${roomId}`)
+      .channel(`queue:${roomId}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

@@ -76,10 +76,9 @@ for migration in "$MIGRATIONS_DIR"/*.sql; do
   psql_run -f - < "$migration" >/dev/null
 done
 
-echo "Granting read access to API roles (mirrors Supabase default privileges)..."
-psql_query >/dev/null <<'SQL'
-grant select on all tables in schema public to anon, authenticated;
-SQL
+# Milestone 8 makes table/function privileges explicit inside the migrations, so
+# the harness no longer applies Supabase-style blanket grants. This also lets the
+# privilege checks below assert that `anon` has no access at all.
 
 echo "Running invite SQL assertions..."
 psql_run -f - < "$SCRIPT_DIR/05-invites.sql"
@@ -92,6 +91,9 @@ psql_run -f - < "$SCRIPT_DIR/20-queue.sql"
 
 echo "Running social SQL assertions..."
 psql_run -f - < "$SCRIPT_DIR/30-social.sql"
+
+echo "Running security SQL assertions..."
+psql_run -f - < "$SCRIPT_DIR/40-security.sql"
 
 ALICE="00000000-0000-0000-0000-000000000001"
 BOB="00000000-0000-0000-0000-000000000002"
@@ -465,8 +467,123 @@ else
   fail "listening-history race (rcs=$rc_h_a,$rc_h_b open=$h_open_rows)"
 fi
 
+echo "Checking API-role privileges..."
+
+# anon must not be able to execute client RPCs.
+if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role anon;
+select public.list_my_rooms();
+SQL
+then
+  fail "anon can execute list_my_rooms"
+else
+  ok "anon cannot execute client RPCs"
+fi
+
+# anon must not be able to read any application table.
+if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role anon;
+select count(*) from public.rooms;
+SQL
+then
+  fail "anon can read rooms"
+else
+  ok "anon cannot read application tables"
+fi
+
+# authenticated can execute a client RPC.
+authed_rooms="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+select count(*) from public.list_my_rooms();
+SQL
+)"
+if [ "$authed_rooms" -ge 0 ] 2>/dev/null; then ok "authenticated can execute client RPCs"; else fail "authenticated client RPC (got '$authed_rooms')"; fi
+
+# authenticated must not reach internal helpers or the rate-limit store.
+for internal in \
+  "select public.check_rate_limit('x', 1, 60);" \
+  "select public.queue_snapshot('00000000-0000-0000-0000-000000000000'::uuid);" \
+  "select public.friendship_pair_key('$ALICE'::uuid, '$BOB'::uuid);" \
+  "select public.realtime_topic_room_id('queue:$m5_room');" \
+  "select count(*) from public.rate_limit_events;" \
+  "select count(*) from public.room_invites;"
+do
+  if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+$internal
+SQL
+  then
+    fail "authenticated can run: $internal"
+  else
+    ok "authenticated blocked from: $internal"
+  fi
+done
+
+# Direct room UPDATE is no longer possible for anyone (RPC-only).
+if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+update public.rooms set name = 'Tampered' where id = '$m5_room';
+SQL
+then
+  fail "direct rooms UPDATE allowed"
+else
+  ok "direct rooms UPDATE denied"
+fi
+
+echo "Checking Realtime topic authorization helpers..."
+alice_topic="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+select public.is_room_topic_member('presence:room:$m5_room')
+   and public.is_room_topic_member('playback:$m5_room')
+   and public.is_room_topic_member('queue:$m5_room');
+SQL
+)"
+if [ "$alice_topic" = "t" ]; then ok "member is authorized for their room topics"; else fail "member topic auth (got '$alice_topic')"; fi
+
+carol_topic="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$CAROL';
+select public.is_room_topic_member('presence:room:$m5_room');
+SQL
+)"
+if [ "$carol_topic" = "f" ]; then ok "non-member is denied room topics"; else fail "non-member topic (got '$carol_topic')"; fi
+
+bad_topic="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+select public.is_room_topic_member('presence:room:not-a-uuid');
+SQL
+)"
+if [ "$bad_topic" = "f" ]; then ok "malformed room topics are denied"; else fail "malformed topic (got '$bad_topic')"; fi
+
+social_own="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+select public.is_own_social_topic('social:user:$ALICE');
+SQL
+)"
+if [ "$social_own" = "t" ]; then ok "users may read their own social topic"; else fail "own social topic (got '$social_own')"; fi
+
+social_other="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$ALICE';
+select public.is_own_social_topic('social:user:$BOB');
+SQL
+)"
+if [ "$social_other" = "f" ]; then ok "users may not read another user's social topic"; else fail "other social topic (got '$social_other')"; fi
+
+parsed_topic="$(psql_query <<SQL
+select public.realtime_topic_room_id('playback:$m5_room')::text;
+SQL
+)"
+if [ "$parsed_topic" = "$m5_room" ]; then ok "room topics parse to the room id"; else fail "topic parse (got '$parsed_topic' want '$m5_room')"; fi
+
 if [ "$failures" -eq 0 ]; then
-  echo "All playback, queue, and social DB tests passed."
+  echo "All playback, queue, social, and security DB tests passed."
 else
   echo "$failures check(s) failed." >&2
   exit 1

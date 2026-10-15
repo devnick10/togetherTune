@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-import { isSupabaseConfigured, supabaseEnv } from "./env";
+import { isSupabaseConfigured, serviceRoleKeyDetected, supabaseEnv } from "./env";
 
 let client: SupabaseClient | null = null;
 
@@ -21,6 +21,12 @@ export function getSupabaseClient(): SupabaseClient | null {
 }
 
 export function requireSupabaseClient(): SupabaseClient {
+  if (serviceRoleKeyDetected) {
+    throw new Error(
+      "A Supabase service-role key was detected in the client environment. " +
+        "Remove it: privileged credentials must never be exposed to the browser.",
+    );
+  }
   const existing = getSupabaseClient();
   if (!existing) {
     throw new Error(

@@ -13,6 +13,11 @@ const SOCIAL_ERROR_MESSAGES: ReadonlyArray<{ match: string; message: string }> =
   { match: "invalid state", message: "That friend request is no longer pending." },
   { match: "invalid friendship", message: "That friend request no longer exists." },
   { match: "invalid notification", message: "That notification is not supported." },
+  { match: "invalid ids", message: "That request was too large. Please try again." },
+  {
+    match: "rate limited",
+    message: "You're doing that too often. Please wait a few minutes and try again.",
+  },
   { match: "not authenticated", message: "Your session expired. Please sign in again." },
   { match: "failed to fetch", message: "Network error. Check your connection and try again." },
 ];

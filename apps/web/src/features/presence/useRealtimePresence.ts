@@ -13,7 +13,7 @@ export function useRealtimePresence(roomId: string, currentUserId: string): Pres
     }
 
     const channel = client.channel(`presence:room:${roomId}`, {
-      config: { presence: { key: currentUserId } },
+      config: { private: true, presence: { key: currentUserId } },
     });
     let active = true;
 

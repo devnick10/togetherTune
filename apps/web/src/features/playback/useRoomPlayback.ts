@@ -186,7 +186,7 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
     };
 
     const channel = client
-      .channel(`playback:${roomId}`)
+      .channel(`playback:${roomId}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

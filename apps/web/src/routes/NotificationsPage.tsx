@@ -5,6 +5,7 @@ import { Button } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ErrorState } from "../components/ui/ErrorState";
 import { LoadingState } from "../components/ui/LoadingState";
+import { useAuth } from "../features/auth/useAuth";
 import { markAllNotificationsRead, markNotificationsRead } from "../features/social/api";
 import { getSocialErrorMessage } from "../features/social/errors";
 import { socialKeys } from "../features/social/keys";
@@ -17,7 +18,8 @@ import { useNotifications } from "../features/social/useNotifications";
 
 export function NotificationsPage() {
   const queryClient = useQueryClient();
-  const { notifications, unreadCount, isPending, isError } = useNotifications();
+  const { user } = useAuth();
+  const { notifications, unreadCount, isPending, isError } = useNotifications(user?.id ?? "");
   const [actionError, setActionError] = useState<string | null>(null);
 
   const invalidate = () =>

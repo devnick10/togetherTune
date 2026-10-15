@@ -7,10 +7,10 @@ import { socialKeys } from "./keys";
 
 /**
  * Load the current user's friendships and refresh whenever any of their
- * friendship rows change. The realtime subscription relies on the friendships
- * RLS policy, so it only ever receives rows the caller participates in.
+ * friendship rows change. The subscription uses a private, per-user topic and
+ * the friendships RLS policy, so it only ever receives the caller's own rows.
  */
-export function useFriendships() {
+export function useFriendships(currentUserId: string) {
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -20,12 +20,12 @@ export function useFriendships() {
 
   useEffect(() => {
     const client = getSupabaseClient();
-    if (!client) {
+    if (!client || !currentUserId) {
       return;
     }
 
     const channel = client
-      .channel("social:friendships")
+      .channel(`social:user:${currentUserId}`, { config: { private: true } })
       .on("postgres_changes", { event: "*", schema: "public", table: "friendships" }, () => {
         void queryClient.invalidateQueries({ queryKey: socialKeys.friends() });
       })
@@ -34,7 +34,7 @@ export function useFriendships() {
     return () => {
       void client.removeChannel(channel);
     };
-  }, [queryClient]);
+  }, [queryClient, currentUserId]);
 
   return {
     friendships: query.data ?? [],

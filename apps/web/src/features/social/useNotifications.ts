@@ -7,9 +7,10 @@ import { socialKeys } from "./keys";
 
 /**
  * Load the current user's notifications and refresh when new rows arrive. The
- * notifications RLS policy keeps the realtime channel recipient-only.
+ * subscription uses a private, per-user topic plus the notifications RLS policy,
+ * keeping the realtime channel recipient-only.
  */
-export function useNotifications() {
+export function useNotifications(currentUserId: string) {
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -19,12 +20,12 @@ export function useNotifications() {
 
   useEffect(() => {
     const client = getSupabaseClient();
-    if (!client) {
+    if (!client || !currentUserId) {
       return;
     }
 
     const channel = client
-      .channel("social:notifications")
+      .channel(`social:user:${currentUserId}`, { config: { private: true } })
       .on("postgres_changes", { event: "*", schema: "public", table: "notifications" }, () => {
         void queryClient.invalidateQueries({ queryKey: socialKeys.notifications() });
       })
@@ -33,7 +34,7 @@ export function useNotifications() {
     return () => {
       void client.removeChannel(channel);
     };
-  }, [queryClient]);
+  }, [queryClient, currentUserId]);
 
   const notifications = query.data ?? [];
 
