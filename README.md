@@ -32,6 +32,15 @@ Authentication, the database, and migrations are managed by Supabase. See
 `supabase/README.md` for running the local CLI, applying migrations, and the
 email-confirmation settings.
 
+## Documentation
+
+- [`docs/acceptance-test.md`](docs/acceptance-test.md) — manual two-session
+  release checklist (presence, playback, queue, reconnection, mobile, security).
+- [`docs/known-limitations.md`](docs/known-limitations.md) — current limitations
+  and future improvements.
+- [`supabase/README.md`](supabase/README.md) — migrations, rate limits, and the
+  hosted Realtime settings required for channel isolation.
+
 ## Workspace layout
 
 ```text
@@ -72,7 +81,7 @@ example `pnpm exec turbo run build --filter=@togethertune/web`.
   authorization, rate limits, validation, and concurrency guards. Docker is
   required and the script is safe to re-run.
 - End-to-end browser journeys against a live Supabase project are manual because
-  they need two authenticated sessions; see the Milestone 10 acceptance test.
+  they need two authenticated sessions; follow `docs/acceptance-test.md`.
 
 ## Continuous integration
 
