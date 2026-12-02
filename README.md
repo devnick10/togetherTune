@@ -63,6 +63,43 @@ togethertune/
 Turborepo runs each task in dependency order. Filter a single workspace, for
 example `pnpm exec turbo run build --filter=@togethertune/web`.
 
+## Testing
+
+- `pnpm test` runs Vitest unit and component tests (React Testing Library with a
+  jsdom environment) for the web app and shared package.
+- `bash scripts/db-tests/run.sh` boots a throwaway Postgres 16 Docker container,
+  applies the auth stub and every migration, then asserts RLS visibility, RPC
+  authorization, rate limits, validation, and concurrency guards. Docker is
+  required and the script is safe to re-run.
+- End-to-end browser journeys against a live Supabase project are manual because
+  they need two authenticated sessions; see the Milestone 10 acceptance test.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request. It
+checks formatting, lint, type checking, unit/component tests, and the production
+build, then runs the database suite using the runner's Docker. Dependencies are
+installed with `--frozen-lockfile` and cached through `actions/setup-node`.
+
+## Deployment
+
+The frontend is a static Vite build emitted to `apps/web/dist`:
+
+```sh
+pnpm --filter @togethertune/web build
+```
+
+`VITE_*` variables are inlined at build time, so set them in the hosting
+provider's production environment (never commit them) and keep production values
+separate from development:
+
+- `VITE_SUPABASE_URL` — the production project URL.
+- `VITE_SUPABASE_PUBLISHABLE_KEY` — the production publishable/anon key only.
+
+Never configure a service-role key; the app refuses to start if it detects one.
+Before deploying, apply all migrations and complete the hosted Realtime settings
+listed in `supabase/README.md`.
+
 ## Environment variables
 
 All configuration is documented in `.env.example`. Only variables prefixed with
