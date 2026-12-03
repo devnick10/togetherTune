@@ -1,10 +1,29 @@
 # Manual acceptance test
 
-Status: **NOT YET EXECUTED against a hosted project.** Automated coverage
-(`pnpm test`, `bash scripts/db-tests/run.sh`) verifies the database, RPC, unit,
-and component layers, but the two-session browser journeys below require a
-deployed Supabase project. Run them before tagging a release and record the
-result in the final column.
+Status: **Automated coverage executed locally; hosted run pending.** The
+Playwright suite (`pnpm e2e`) now drives the real UI against a local Supabase
+stack with isolated browser sessions, covering registration, rooms, invites,
+live membership/presence, playback and queue sync, reconnection, mobile layout,
+non-member isolation, the invite cap, and social requests. The manual checklist
+below is still the release gate for a **hosted** project and for audible audio
+between two devices. Run it before tagging a release and record the result in the
+final column.
+
+## Automated coverage (local)
+
+Run `pnpm dlx supabase@latest start`, `pnpm dlx supabase@latest db reset`, then
+`pnpm e2e`. The suite passes four specs:
+
+- registration, settings, sign-out, and sign-in;
+- two-user room journey: create, invite, join, membership/presence, playback
+  play/pause/track switch, queue add/reorder/remove, reload restoration, 375px
+  no-overflow check, and a third user denied by URL;
+- five-invite cap and the sixth-request error;
+- friend request, notification, and acceptance across two sessions.
+
+This verifies Realtime policy enforcement, RLS, and sync logic. It cannot confirm
+that audio is audible on two separate physical output devices, so keep the manual
+audio steps below.
 
 ## Prerequisites
 

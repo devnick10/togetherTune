@@ -2,6 +2,7 @@ import { getSampleTrack } from "@togethertune/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getSupabaseClient } from "../../lib/supabase";
+import { acquireRealtimeChannel, releaseRealtimeChannel } from "../../lib/realtimeChannel";
 import { SampleAudioAdapter } from "./adapter";
 import { updateRoomPlayback, getRoomPlayback } from "./api";
 import { getPlaybackErrorMessage } from "./errors";
@@ -185,55 +186,72 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
       return { row: (payload.new ?? payload.old) as ServerPlaybackRow, deleted: false };
     };
 
-    const channel = client
-      .channel(`playback:${roomId}`, { config: { private: true } })
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "room_playback",
-          filter: `room_id=eq.${roomId}`,
-        },
-        (payload) => {
-          const { row, deleted } = getRow(payload);
-          const current = stateRef.current;
-          if (deleted) {
-            if (current && current.revision > 0) {
-              const idle = idleState(roomId);
-              setStateAndRef(idle);
-              optimisticRef.current = null;
-              setError(null);
-              syncAdapter(idle);
+    let active = true;
+    let channel: Awaited<ReturnType<typeof acquireRealtimeChannel>> = null;
+
+    void acquireRealtimeChannel(
+      client,
+      `playback:${roomId}`,
+      { config: { private: true } },
+      () => active,
+    ).then((acquired) => {
+      if (!acquired) {
+        return;
+      }
+      channel = acquired;
+
+      acquired
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "room_playback",
+            filter: `room_id=eq.${roomId}`,
+          },
+          (payload) => {
+            const { row, deleted } = getRow(payload);
+            const current = stateRef.current;
+            if (deleted) {
+              if (current && current.revision > 0) {
+                const idle = idleState(roomId);
+                setStateAndRef(idle);
+                optimisticRef.current = null;
+                setError(null);
+                syncAdapter(idle);
+              }
+              return;
             }
-            return;
+            const next = normalizeServerRow(row);
+            const decision = shouldAdoptEvent(current, optimisticRef.current, next);
+            if (!decision.adopt) {
+              return;
+            }
+            if (decision.isOwnEcho) {
+              optimisticRef.current = null;
+            } else {
+              optimisticRef.current = null;
+              syncAdapter(next);
+            }
+            setStateAndRef(next);
+            setError(null);
+          },
+        )
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") {
+            synced();
           }
-          const next = normalizeServerRow(row);
-          const decision = shouldAdoptEvent(current, optimisticRef.current, next);
-          if (!decision.adopt) {
-            return;
-          }
-          if (decision.isOwnEcho) {
-            optimisticRef.current = null;
-          } else {
-            optimisticRef.current = null;
-            syncAdapter(next);
-          }
-          setStateAndRef(next);
-          setError(null);
-        },
-      )
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") {
-          synced();
-        }
-        setRealtimeStatus(status);
-      });
+          setRealtimeStatus(status);
+        });
+    });
 
     return () => {
+      active = false;
       adapter.destroy();
       adapterRef.current = null;
-      void client.removeChannel(channel);
+      if (channel) {
+        releaseRealtimeChannel(client, channel);
+      }
     };
   }, [resyncFromServer, roomId, sendCommand, setStateAndRef, syncAdapter]);
 

@@ -6,15 +6,18 @@ suggested follow-up.
 ## Verification gaps
 
 - **Hosted Realtime is not yet verified end to end.** Private channel policies are
-  installed by `20261012070000_realtime_authorization.sql`, but enforcement also
-  requires two dashboard settings (disable public channel access, enable RLS on
-  `realtime.messages`). Until both are set and a two-session test is run, channel
-  isolation is code-reviewed and unit-tested only. See `docs/acceptance-test.md`.
-- **Browser-to-browser audio is unverified.** Synchronization is verified through
-  state logic and RPC tests, not by listening across two live sessions.
+  installed by the Realtime migrations and pass the local Playwright suite, but
+  enforcement on a hosted project also requires two dashboard settings (disable
+  public channel access, enable RLS on `realtime.messages`). Until both are set and
+  the hosted acceptance checklist is run, hosted channel isolation is only verified
+  locally. See `docs/acceptance-test.md`.
+- **Browser-to-browser audio audibility is unverified.** Playwright verifies that
+  playback state, track, and position propagate; it cannot confirm that sound is
+  audible on two separate physical output devices.
 - **The local database harness stubs auth.** `scripts/db-tests/run.sh` runs plain
   Postgres 16 without the Realtime schema or GoTrue; it sets `request.jwt.claim.sub`
-  directly. It proves RLS/RPC behavior but not Realtime policy evaluation.
+  directly. It proves RLS/RPC behavior but not Realtime policy evaluation. The
+  Playwright suite covers local Realtime policy evaluation separately.
 
 ## Product scope
 
@@ -43,9 +46,8 @@ suggested follow-up.
 
 ## Future improvements
 
-- Add Playwright end-to-end tests with a local Supabase stack and two isolated
-  browser contexts, run in CI, to cover presence, playback, queue, and reconnection
-  automatically.
+- Run the Playwright suite in CI (local Supabase service container or CLI) so the
+  two-session journeys gate pull requests, not just local changes.
 - Add a CI deploy job (hosting provider) with per-environment secrets, keeping
   production credentials out of the repository.
 - Add durable, transaction-independent counting for failed sensitive operations if

@@ -2,6 +2,7 @@ import type { QueueSnapshot } from "@togethertune/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getSupabaseClient } from "../../lib/supabase";
+import { acquireRealtimeChannel, releaseRealtimeChannel } from "../../lib/realtimeChannel";
 import { enqueueTrack, getRoomQueue, removeQueueEntry, reorderQueue } from "./api";
 import { getQueueErrorMessage } from "./errors";
 
@@ -75,34 +76,50 @@ export function useRoomQueue(roomId: string | undefined) {
 
     void refreshQueue();
 
-    const channel = client
-      .channel(`queue:${roomId}`, { config: { private: true } })
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "room_queue",
-          filter: `room_id=eq.${roomId}`,
-        },
-        (payload) => {
-          if (payload.eventType === "DELETE") {
-            setStateAndRef(EMPTY_SNAPSHOT);
-            setError(null);
-            return;
+    let active = true;
+    let channel: Awaited<ReturnType<typeof acquireRealtimeChannel>> = null;
+
+    void acquireRealtimeChannel(
+      client,
+      `queue:${roomId}`,
+      { config: { private: true } },
+      () => active,
+    ).then((acquired) => {
+      if (!acquired) {
+        return;
+      }
+      channel = acquired;
+      acquired
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "room_queue",
+            filter: `room_id=eq.${roomId}`,
+          },
+          (payload) => {
+            if (payload.eventType === "DELETE") {
+              setStateAndRef(EMPTY_SNAPSHOT);
+              setError(null);
+              return;
+            }
+            void refreshQueue();
+          },
+        )
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") {
+            void refreshQueue();
           }
-          void refreshQueue();
-        },
-      )
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") {
-          void refreshQueue();
-        }
-        setRealtimeStatus(status);
-      });
+          setRealtimeStatus(status);
+        });
+    });
 
     return () => {
-      void client.removeChannel(channel);
+      active = false;
+      if (channel) {
+        releaseRealtimeChannel(client, channel);
+      }
     };
   }, [refreshQueue, roomId, setStateAndRef]);
 

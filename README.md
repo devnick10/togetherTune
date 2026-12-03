@@ -80,8 +80,16 @@ example `pnpm exec turbo run build --filter=@togethertune/web`.
   applies the auth stub and every migration, then asserts RLS visibility, RPC
   authorization, rate limits, validation, and concurrency guards. Docker is
   required and the script is safe to re-run.
-- End-to-end browser journeys against a live Supabase project are manual because
-  they need two authenticated sessions; follow `docs/acceptance-test.md`.
+- `pnpm e2e` runs the Playwright suite against the local Supabase stack with two
+  isolated browser sessions. It covers registration, settings and sign-out,
+  room create/invite/join, live membership and presence, playback and queue sync,
+  reconnection, mobile layout, non-member isolation, the invite cap, and the
+  friend-request notification flow. Docker and the Supabase CLI are required:
+  `pnpm dlx supabase@latest start`, then
+  `pnpm dlx supabase@latest db reset` to apply migrations. Install the browser
+  once with `pnpm --filter @togethertune/web e2e:install`. The manual audio
+  checklist in `docs/acceptance-test.md` remains for verifying real sound between
+  two physical devices.
 
 ## Continuous integration
 

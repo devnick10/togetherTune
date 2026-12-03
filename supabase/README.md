@@ -86,11 +86,16 @@ rate limited.
 ## Realtime authorization
 
 Realtime channels are private and authorized by RLS on `realtime.messages`
-(created by `20261012070000_realtime_authorization.sql`):
+(policies created by `20261012090000_realtime_policies_partitioned.sql`):
 
-- Room channels `presence:room:<id>`, `playback:<id>`, and `queue:<id>` require
-  membership in the room.
+- Room channels `presence:room:<id>`, `playback:<id>`, `queue:<id>`, and
+  `room:<id>` require membership in the room. `room:<id>` carries live
+  `rooms`/`room_members` changes so the member list updates without a reload.
 - Social channels `social:user:<uid>` are readable only by the owning user.
+
+`realtime.messages` is a partitioned table, so the original Milestone 8 migration
+skipped its policy guard; the corrective migration accepts both ordinary and
+partitioned tables and is safe to re-run.
 
 Applying these migrations is not sufficient on a hosted project. Two dashboard
 settings are required and cannot be set from SQL:

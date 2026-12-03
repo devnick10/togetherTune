@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
+import { acquireRealtimeChannel, releaseRealtimeChannel } from "../../lib/realtimeChannel";
 import { getSupabaseClient } from "../../lib/supabase";
 import { listFriendships } from "./api";
 import { socialKeys } from "./keys";
@@ -24,15 +25,31 @@ export function useFriendships(currentUserId: string) {
       return;
     }
 
-    const channel = client
-      .channel(`social:user:${currentUserId}`, { config: { private: true } })
-      .on("postgres_changes", { event: "*", schema: "public", table: "friendships" }, () => {
-        void queryClient.invalidateQueries({ queryKey: socialKeys.friends() });
-      })
-      .subscribe();
+    let active = true;
+    let channel: Awaited<ReturnType<typeof acquireRealtimeChannel>> = null;
+
+    void acquireRealtimeChannel(
+      client,
+      `social:user:${currentUserId}`,
+      { config: { private: true } },
+      () => active,
+    ).then((acquired) => {
+      if (!acquired) {
+        return;
+      }
+      channel = acquired;
+      acquired
+        .on("postgres_changes", { event: "*", schema: "public", table: "friendships" }, () => {
+          void queryClient.invalidateQueries({ queryKey: socialKeys.friends() });
+        })
+        .subscribe();
+    });
 
     return () => {
-      void client.removeChannel(channel);
+      active = false;
+      if (channel) {
+        releaseRealtimeChannel(client, channel);
+      }
     };
   }, [queryClient, currentUserId]);
 

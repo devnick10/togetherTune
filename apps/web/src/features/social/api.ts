@@ -1,11 +1,6 @@
 import { requireSupabaseClient } from "../../lib/supabase";
 
-import {
-  parseFriendship,
-  parseFriendships,
-  parseNotifications,
-  parseRecentListening,
-} from "./state";
+import { parseFriendships, parseNotifications, parseRecentListening } from "./state";
 import type {
   AppNotification,
   Friendship,
@@ -38,41 +33,35 @@ export async function listFriendships(): Promise<Friendship[]> {
   return parseFriendships(data);
 }
 
-export async function requestFriend(addresseeId: string): Promise<Friendship> {
+export async function requestFriend(addresseeId: string): Promise<void> {
   const client = requireSupabaseClient();
-  const { data, error } = await client.rpc("request_friend", {
+  const { error } = await client.rpc("request_friend", {
     p_addressee_id: addresseeId,
   });
   if (error) {
     throw toApiError(error);
   }
-  return parseFriendship(data);
 }
 
-export async function respondToFriendRequest(
-  friendshipId: string,
-  accept: boolean,
-): Promise<Friendship> {
+export async function respondToFriendRequest(friendshipId: string, accept: boolean): Promise<void> {
   const client = requireSupabaseClient();
-  const { data, error } = await client.rpc("respond_to_friend_request", {
+  const { error } = await client.rpc("respond_to_friend_request", {
     p_friendship_id: friendshipId,
     p_accept: accept,
   });
   if (error) {
     throw toApiError(error);
   }
-  return parseFriendship(data);
 }
 
-export async function cancelFriendRequest(friendshipId: string): Promise<Friendship> {
+export async function cancelFriendRequest(friendshipId: string): Promise<void> {
   const client = requireSupabaseClient();
-  const { data, error } = await client.rpc("cancel_friend_request", {
+  const { error } = await client.rpc("cancel_friend_request", {
     p_friendship_id: friendshipId,
   });
   if (error) {
     throw toApiError(error);
   }
-  return parseFriendship(data);
 }
 
 export async function listNotifications(): Promise<AppNotification[]> {

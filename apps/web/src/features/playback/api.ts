@@ -20,7 +20,13 @@ export async function getRoomPlayback(roomId: string): Promise<ServerPlaybackRow
   if (error) {
     throw toApiError(error);
   }
-  return data as unknown as ServerPlaybackRow;
+  // `get_room_playback` is declared `returns table (...)`, so PostgREST returns
+  // an array even though the function yields exactly one baseline row.
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) {
+    throw new PlaybackApiError("The playback state was not found.");
+  }
+  return row as ServerPlaybackRow;
 }
 
 export async function updateRoomPlayback(args: UpdatePlaybackArgs): Promise<ServerPlaybackRow> {

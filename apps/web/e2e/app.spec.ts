@@ -1,0 +1,276 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const PASSWORD = "password123";
+const TRACK = {
+  deep: "Deep tone (220 Hz)",
+  middle: "Middle tone (440 Hz)",
+  bright: "Bright tone (660 Hz)",
+} as const;
+const TRACK_ID = {
+  bright: "sample-tone-660",
+} as const;
+
+const SUPABASE_URL = process.env.E2E_SUPABASE_URL ?? "http://127.0.0.1:54321";
+const SUPABASE_KEY =
+  process.env.E2E_SUPABASE_PUBLISHABLE_KEY ?? "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH";
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function uniqueEmail(prefix: string): string {
+  const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  return `${prefix}.${run}@example.com`;
+}
+
+async function register(page: Page, name: string, email: string): Promise<void> {
+  await page.goto("/register");
+  await page.getByLabel("Display name").fill(name);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Confirm password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("heading", { name: `Welcome, ${name}` })).toBeVisible();
+}
+
+async function registerUser(page: Page, name: string, prefix: string): Promise<void> {
+  await register(page, name, uniqueEmail(prefix));
+}
+
+async function getUsername(page: Page): Promise<string> {
+  return page.evaluate(
+    async ({ url, key }) => {
+      const storageKey = Object.keys(window.localStorage).find((entry) =>
+        entry.includes("-auth-token"),
+      );
+      if (!storageKey) {
+        throw new Error("No Supabase session in localStorage");
+      }
+      const parsed = JSON.parse(window.localStorage.getItem(storageKey) ?? "null") as {
+        access_token?: string;
+        user?: { id?: string };
+        currentSession?: { access_token?: string; user?: { id?: string } };
+      } | null;
+      const session = parsed?.currentSession ?? parsed;
+      const token = session?.access_token;
+      const userId = session?.user?.id;
+      if (!token || !userId) {
+        throw new Error("Supabase session is missing a token or user id");
+      }
+
+      const response = await fetch(`${url}/rest/v1/profiles?id=eq.${userId}&select=username`, {
+        headers: { apikey: key, Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        throw new Error(`Profile lookup failed with ${response.status}`);
+      }
+      const rows = (await response.json()) as Array<{ username: string }>;
+      const username = rows[0]?.username;
+      if (!username) {
+        throw new Error("Profile lookup returned no username");
+      }
+      return username;
+    },
+    { url: SUPABASE_URL, key: SUPABASE_KEY },
+  );
+}
+
+test("auth: register, view settings, sign out, and sign back in", async ({ page }) => {
+  const email = uniqueEmail("auth");
+
+  await register(page, "Avery", email);
+
+  await page.goto("/settings");
+  await expect(page.getByText("Avery", { exact: true })).toBeVisible();
+  await expect(page.getByText(email)).toBeVisible();
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Welcome, Avery" })).toBeVisible();
+});
+
+test("two-user journey: room, presence, playback, queue, reconnect, mobile, isolation", async ({
+  browser,
+}) => {
+  const userA = { name: "Alice", email: uniqueEmail("alice") };
+  const userB = { name: "Bob", email: uniqueEmail("bob") };
+  const userC = { name: "Cara", email: uniqueEmail("cara") };
+  const roomName = "E2E Listening Room";
+
+  const contextA = await browser.newContext();
+  const contextB = await browser.newContext();
+  const contextC = await browser.newContext();
+  const pageA = await contextA.newPage();
+  const pageB = await contextB.newPage();
+  const pageC = await contextC.newPage();
+
+  try {
+    await register(pageA, userA.name, userA.email);
+    await register(pageB, userB.name, userB.email);
+    await register(pageC, userC.name, userC.email);
+
+    // A creates a room.
+    await pageA.getByLabel("Room name").fill(roomName);
+    await pageA.getByRole("button", { name: "Create room" }).click();
+    await expect(pageA).toHaveURL(/\/rooms\/[0-9a-f-]{36}$/);
+    await expect(pageA.getByRole("heading", { name: roomName })).toBeVisible();
+    const roomId = pageA.url().split("/").pop() ?? "";
+    expect(roomId).toHaveLength(36);
+
+    // A generates an invite, B redeems it.
+    await pageA.getByRole("button", { name: "Generate invite code" }).click();
+    const inviteLocator = pageA.getByLabel("Invite code");
+    await expect(inviteLocator).toBeVisible();
+    const inviteCode = (await inviteLocator.textContent())?.trim() ?? "";
+    expect(inviteCode.length).toBeGreaterThanOrEqual(8);
+
+    await pageB.getByLabel("Invite code").fill(inviteCode);
+    await pageB.getByRole("button", { name: "Join room" }).click();
+    await expect(pageB).toHaveURL(new RegExp(`/rooms/${roomId}$`));
+    await expect(pageB.getByRole("heading", { name: roomName })).toBeVisible();
+
+    // Membership and presence update live on both sides (no reload).
+    await expect(pageA.getByText(userB.name, { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(pageB.getByText(userA.name, { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(pageA.getByText(/·\s*2 online/)).toBeVisible({ timeout: 20_000 });
+
+    // Playback: A starts a sample track, B sees it playing.
+    const idlePlayback = pageA.locator("section", {
+      hasText: "No track playing. Start a sample tone.",
+    });
+    await idlePlayback
+      .getByRole("button", { name: new RegExp(`${escapeRegExp(TRACK.deep)}\\s*2:00`) })
+      .click();
+    await expect(pageA.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+    await expect(pageB.getByRole("button", { name: "Pause", exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // B pauses; A reflects paused state.
+    await pageB.getByRole("button", { name: "Pause", exact: true }).click();
+    await expect(pageB.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+    await expect(pageA.getByRole("button", { name: "Play", exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // B switches track; A follows the new track.
+    await pageB.getByLabel("Switch track").selectOption(TRACK_ID.bright);
+    await expect(pageA.getByLabel("Switch track")).toHaveValue(TRACK_ID.bright, {
+      timeout: 20_000,
+    });
+
+    // Queue: A enqueues two tracks, B sees them, reorders, and removes one.
+    await pageA
+      .getByRole("button", { name: new RegExp(`${escapeRegExp(TRACK.deep)}.*Add`) })
+      .click();
+    await pageA
+      .getByRole("button", { name: new RegExp(`${escapeRegExp(TRACK.middle)}.*Add`) })
+      .click();
+    await expect(pageB.getByText("2 tracks", { exact: true })).toBeVisible({ timeout: 20_000 });
+
+    await pageB.getByRole("button", { name: `Move ${TRACK.middle} up` }).click();
+    await expect(pageA.locator("ol > li").first()).toContainText(TRACK.middle, {
+      timeout: 20_000,
+    });
+
+    await pageB.getByRole("button", { name: `Remove ${TRACK.middle} from queue` }).click();
+    await expect(pageA.getByText("1 track", { exact: true })).toBeVisible({ timeout: 20_000 });
+
+    // Reconnection: reloading B restores room, playback, and queue state.
+    await pageB.reload();
+    await expect(pageB.getByRole("heading", { name: roomName })).toBeVisible();
+    await expect(pageB.getByLabel("Switch track")).toHaveValue(TRACK_ID.bright);
+    await expect(pageB.getByText("1 track", { exact: true })).toBeVisible();
+
+    // Mobile: the room fits a narrow viewport without horizontal scrolling.
+    await pageA.setViewportSize({ width: 375, height: 812 });
+    await expect(pageA.getByRole("navigation", { name: "Primary" })).toBeVisible();
+    const overflow = await pageA.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    // Isolation: a non-member cannot open the room by URL.
+    await pageC.goto(`/rooms/${roomId}`);
+    await expect(pageC.getByText("Room not found")).toBeVisible({ timeout: 20_000 });
+  } finally {
+    await contextA.close();
+    await contextB.close();
+    await contextC.close();
+  }
+});
+
+test("invite cap: a room allows five outstanding invites", async ({ page }) => {
+  await registerUser(page, "Owner", "owner");
+  await page.getByLabel("Room name").fill("Invite Cap Room");
+  await page.getByRole("button", { name: "Create room" }).click();
+  await expect(page).toHaveURL(/\/rooms\/[0-9a-f-]{36}$/);
+
+  for (let index = 0; index < 5; index += 1) {
+    await page.reload();
+    await page.getByRole("button", { name: "Generate invite code" }).click();
+    await expect(page.getByLabel("Invite code")).toBeVisible();
+  }
+
+  await page.reload();
+  await page.getByRole("button", { name: "Generate invite code" }).click();
+  await expect(
+    page.getByText("This room already has the maximum number of active invites."),
+  ).toBeVisible();
+});
+
+test("social: friend request, notification, and acceptance across sessions", async ({
+  browser,
+}) => {
+  const userA = { name: "Dana", email: uniqueEmail("dana") };
+  const userB = { name: "Eli", email: uniqueEmail("eli") };
+
+  const contextA = await browser.newContext();
+  const contextB = await browser.newContext();
+  const pageA = await contextA.newPage();
+  const pageB = await contextB.newPage();
+
+  try {
+    await register(pageA, userA.name, userA.email);
+    await register(pageB, userB.name, userB.email);
+
+    const usernameB = await getUsername(pageB);
+    expect(usernameB.length).toBeGreaterThan(0);
+
+    // A searches for B and sends a request.
+    await pageA.goto("/people");
+    await pageA.getByLabel("Find people").fill(usernameB);
+    await pageA.getByRole("button", { name: "Search" }).click();
+    await expect(pageA.getByText(userB.name, { exact: true })).toBeVisible();
+    await pageA.getByRole("button", { name: "Add" }).click();
+    await expect(pageA.getByText("Friend request sent.")).toBeVisible();
+
+    // B sees the request notification and accepts it.
+    await pageB.goto("/notifications");
+    await expect(pageB.getByText("Friend request", { exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    await pageB.goto("/people");
+    await expect(pageB.getByText(userA.name, { exact: true })).toBeVisible();
+    await pageB.getByRole("button", { name: "Accept" }).click();
+
+    // A sees the accepted friendship and the acceptance notification.
+    await pageA.goto("/people");
+    await expect(pageA.getByText(userB.name, { exact: true })).toBeVisible({ timeout: 20_000 });
+
+    await pageA.goto("/notifications");
+    await expect(pageA.getByText("Friends now", { exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+  } finally {
+    await contextA.close();
+    await contextB.close();
+  }
+});

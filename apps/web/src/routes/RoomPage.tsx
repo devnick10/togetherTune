@@ -10,6 +10,7 @@ import { LoadingState } from "../components/ui/LoadingState";
 import { InvitePanel } from "../features/rooms/InvitePanel";
 import { getRoom, listRoomMembers } from "../features/rooms/api";
 import { roomKeys } from "../features/rooms/keys";
+import { useRoomRealtimeSync } from "../features/rooms/useRoomRealtimeSync";
 import { useRealtimePresence } from "../features/presence/useRealtimePresence";
 import { useAuth } from "../features/auth/useAuth";
 
@@ -30,6 +31,7 @@ export function RoomPage() {
   });
 
   const presence = useRealtimePresence(roomId ?? "", user?.id ?? "");
+  useRoomRealtimeSync(roomId);
 
   if (roomQuery.isPending || membersQuery.isPending) {
     return <LoadingState label="Loading room" />;

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { acquireRealtimeChannel, releaseRealtimeChannel } from "../../lib/realtimeChannel";
 import { getSupabaseClient } from "../../lib/supabase";
 import { flattenPresenceState, type PresenceSession } from "./presenceState";
 
@@ -12,34 +13,43 @@ export function useRealtimePresence(roomId: string, currentUserId: string): Pres
       return;
     }
 
-    const channel = client.channel(`presence:room:${roomId}`, {
-      config: { private: true, presence: { key: currentUserId } },
-    });
     let active = true;
+    let channel: Awaited<ReturnType<typeof acquireRealtimeChannel>> = null;
 
-    const refresh = () => {
-      if (!active) {
+    void acquireRealtimeChannel(
+      client,
+      `presence:room:${roomId}`,
+      { config: { private: true, presence: { key: currentUserId } } },
+      () => active,
+    ).then((acquired) => {
+      if (!acquired) {
         return;
       }
-      setPresence(flattenPresenceState(channel.presenceState()));
-    };
+      channel = acquired;
 
-    channel
-      .on("presence", { event: "sync" }, refresh)
-      .on("presence", { event: "join" }, refresh)
-      .on("presence", { event: "leave" }, refresh)
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") {
-          void channel.track({ userId: currentUserId, joinedAt: new Date().toISOString() });
+      const refresh = () => {
+        if (!active) {
+          return;
         }
-      });
+        setPresence(flattenPresenceState(acquired.presenceState()));
+      };
+
+      acquired
+        .on("presence", { event: "sync" }, refresh)
+        .on("presence", { event: "join" }, refresh)
+        .on("presence", { event: "leave" }, refresh)
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") {
+            void acquired.track({ userId: currentUserId, joinedAt: new Date().toISOString() });
+          }
+        });
+    });
 
     return () => {
       active = false;
-      void (async () => {
-        await channel.untrack();
-        await client.removeChannel(channel);
-      })();
+      if (channel) {
+        releaseRealtimeChannel(client, channel);
+      }
     };
   }, [client, roomId, currentUserId]);
 

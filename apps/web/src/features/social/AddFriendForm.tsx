@@ -34,11 +34,11 @@ export function AddFriendForm({ currentUserId, friendships }: AddFriendFormProps
 
   const send = useMutation({
     mutationFn: requestFriend,
-    onSuccess: (friendship) => {
+    onSuccess: (_result, addresseeId) => {
       void queryClient.invalidateQueries({ queryKey: socialKeys.friends() });
       setNotice("Friend request sent.");
       setResults((current) =>
-        current ? current.filter((profile) => profile.id !== friendship.otherUserId) : current,
+        current ? current.filter((profile) => profile.id !== addresseeId) : current,
       );
     },
     onError: (sendError) => setError(getSocialErrorMessage(sendError)),
