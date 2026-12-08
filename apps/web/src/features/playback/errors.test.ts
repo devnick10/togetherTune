@@ -11,6 +11,7 @@ describe("getPlaybackErrorMessage", () => {
     expect(getPlaybackErrorMessage("room_not_active")).toContain("no longer active");
     expect(getPlaybackErrorMessage("not_a_member")).toContain("no longer a member");
     expect(getPlaybackErrorMessage("invalid_track")).toContain("not available");
+    expect(getPlaybackErrorMessage("unsupported_provider")).toContain("provider is not available");
     expect(getPlaybackErrorMessage("not_authenticated")).toBe(GENERIC_PLAYBACK_ERROR);
   });
 

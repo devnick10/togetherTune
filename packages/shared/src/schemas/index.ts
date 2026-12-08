@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   DISPLAY_NAME_MAX_LENGTH,
+  PLAYLIST_NAME_MAX_LENGTH,
   ROOM_NAME_MAX_LENGTH,
   USERNAME_MAX_LENGTH,
   USERNAME_MIN_LENGTH,
@@ -37,6 +38,14 @@ export const roomNameSchema = z
     message: `Room name must be at most ${ROOM_NAME_MAX_LENGTH} characters.`,
   });
 
+export const playlistNameSchema = z
+  .string()
+  .trim()
+  .min(1, { message: "Playlist name is required." })
+  .max(PLAYLIST_NAME_MAX_LENGTH, {
+    message: `Playlist name must be at most ${PLAYLIST_NAME_MAX_LENGTH} characters.`,
+  });
+
 export const inviteCodeSchema = z
   .string()
   .trim()
@@ -50,4 +59,5 @@ export const inviteCodeSchema = z
 export type Username = z.infer<typeof usernameSchema>;
 export type DisplayName = z.infer<typeof displayNameSchema>;
 export type RoomName = z.infer<typeof roomNameSchema>;
+export type PlaylistName = z.infer<typeof playlistNameSchema>;
 export type InviteCode = z.infer<typeof inviteCodeSchema>;

@@ -142,7 +142,7 @@ test("two-user journey: room, presence, playback, queue, reconnect, mobile, isol
 
     // Playback: A starts a sample track, B sees it playing.
     const idlePlayback = pageA.locator("section", {
-      hasText: "No track playing. Start a sample tone.",
+      hasText: "No track playing. Choose a track to start.",
     });
     await idlePlayback
       .getByRole("button", { name: new RegExp(`${escapeRegExp(TRACK.deep)}\\s*2:00`) })
@@ -181,6 +181,45 @@ test("two-user journey: room, presence, playback, queue, reconnect, mobile, isol
 
     await pageB.getByRole("button", { name: `Remove ${TRACK.middle} from queue` }).click();
     await expect(pageA.getByText("1 track", { exact: true })).toBeVisible({ timeout: 20_000 });
+
+    await pageA.getByLabel("New playlist name").fill("Road trip");
+    await pageA.getByRole("button", { name: "Create playlist" }).click();
+    await expect(pageB.getByRole("button", { name: /Road trip/ })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    await pageA.getByRole("button", { name: `Add ${TRACK.deep} to playlist` }).click();
+    await expect(
+      pageB.getByRole("list", { name: "Playlist tracks" }).getByText(TRACK.deep),
+    ).toBeVisible({ timeout: 20_000 });
+
+    await pageB.getByRole("button", { name: `Add ${TRACK.bright} to playlist` }).click();
+    await expect(
+      pageA.getByRole("list", { name: "Playlist tracks" }).getByText(TRACK.bright),
+    ).toBeVisible({ timeout: 20_000 });
+
+    await pageB.getByRole("button", { name: `Move ${TRACK.bright} up in playlist` }).click();
+    await expect(
+      pageA.getByRole("list", { name: "Playlist tracks" }).locator("li").first(),
+    ).toContainText(TRACK.bright, { timeout: 20_000 });
+
+    await pageB.getByRole("button", { name: "Rename" }).click();
+    await pageB.getByLabel("Playlist name", { exact: true }).fill("Night drive");
+    await pageB.getByRole("button", { name: "Save name" }).click();
+    await expect(pageA.getByRole("button", { name: /Night drive/ })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    await pageB.getByRole("button", { name: `Remove ${TRACK.deep} from playlist` }).click();
+    await expect(
+      pageA.getByRole("list", { name: "Playlist tracks" }).getByText(TRACK.deep),
+    ).toHaveCount(0, { timeout: 20_000 });
+
+    await pageA.getByRole("button", { name: "Delete" }).click();
+    await pageA.getByRole("button", { name: "Confirm delete" }).click();
+    await expect(
+      pageB.getByText("No shared playlists yet. Create one to collect tracks with your friend."),
+    ).toBeVisible({ timeout: 20_000 });
 
     // Reconnection: reloading B restores room, playback, and queue state.
     await pageB.reload();

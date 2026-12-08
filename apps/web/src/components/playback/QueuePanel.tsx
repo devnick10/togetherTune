@@ -1,11 +1,9 @@
-import {
-  MAX_QUEUE_ENTRIES,
-  SAMPLE_TRACKS,
-  getSampleTrack,
-  moveQueueEntry,
-  sortQueueEntries,
-} from "@togethertune/shared";
+import { MAX_QUEUE_ENTRIES, moveQueueEntry, sortQueueEntries } from "@togethertune/shared";
 import type { QueueSnapshot } from "@togethertune/shared";
+
+import { getDefaultMusicProvider, resolveMusicTrack } from "../../features/music/registry";
+
+const BROWSE_TRACKS = getDefaultMusicProvider().browse();
 
 type QueuePanelProps = {
   snapshot: QueueSnapshot | null;
@@ -78,11 +76,11 @@ export function QueuePanel({
       ) : null}
 
       {entries.length === 0 ? (
-        <p className="text-xs text-zinc-400">The queue is empty. Add a sample tone below.</p>
+        <p className="text-xs text-zinc-400">The queue is empty. Add a track below.</p>
       ) : (
         <ol className="flex flex-col gap-1.5">
           {entries.map((entry, index) => {
-            const track = getSampleTrack(entry.trackId);
+            const track = resolveMusicTrack(entry.trackId);
             const upOrder = moveQueueEntry(entries, entry.id, -1);
             const downOrder = moveQueueEntry(entries, entry.id, 1);
             return (
@@ -94,14 +92,14 @@ export function QueuePanel({
                   {index + 1}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-sm text-zinc-100">
-                  {track?.name ?? "Unknown track"}
+                  {track?.title ?? "Unknown track"}
                 </span>
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
                     onClick={() => upOrder && onReorder(upOrder.map((item) => item.id))}
                     disabled={!upOrder}
-                    aria-label={`Move ${track?.name ?? "track"} up`}
+                    aria-label={`Move ${track?.title ?? "track"} up`}
                     className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-30"
                   >
                     ↑
@@ -110,7 +108,7 @@ export function QueuePanel({
                     type="button"
                     onClick={() => downOrder && onReorder(downOrder.map((item) => item.id))}
                     disabled={!downOrder}
-                    aria-label={`Move ${track?.name ?? "track"} down`}
+                    aria-label={`Move ${track?.title ?? "track"} down`}
                     className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-30"
                   >
                     ↓
@@ -118,7 +116,7 @@ export function QueuePanel({
                   <button
                     type="button"
                     onClick={() => onRemove(entry.id)}
-                    aria-label={`Remove ${track?.name ?? "track"} from queue`}
+                    aria-label={`Remove ${track?.title ?? "track"} from queue`}
                     className="rounded-md px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-red-950/50 hover:text-red-300"
                   >
                     Remove
@@ -135,15 +133,15 @@ export function QueuePanel({
           Add to queue
         </p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {SAMPLE_TRACKS.map((sample) => (
+          {BROWSE_TRACKS.map((candidate) => (
             <button
-              key={sample.id}
+              key={candidate.catalogKey}
               type="button"
-              onClick={() => onEnqueue(sample.id)}
+              onClick={() => onEnqueue(candidate.catalogKey)}
               disabled={isFull}
               className="flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-left transition-colors hover:border-violet-700 hover:bg-violet-950/30 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <span className="truncate text-xs text-zinc-100">{sample.name}</span>
+              <span className="truncate text-xs text-zinc-100">{candidate.title}</span>
               <span className="shrink-0 text-[11px] text-violet-400">+ Add</span>
             </button>
           ))}

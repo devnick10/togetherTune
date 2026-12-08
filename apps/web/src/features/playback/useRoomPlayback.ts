@@ -1,11 +1,12 @@
-import { getSampleTrack } from "@togethertune/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { getSupabaseClient } from "../../lib/supabase";
 import { acquireRealtimeChannel, releaseRealtimeChannel } from "../../lib/realtimeChannel";
-import { SampleAudioAdapter } from "./adapter";
+import { getSupabaseClient } from "../../lib/supabase";
+import { getMusicProvider, resolveMusicTrack } from "../music/registry";
+import type { PlaybackAdapter } from "./adapter";
 import { updateRoomPlayback, getRoomPlayback } from "./api";
 import { getPlaybackErrorMessage } from "./errors";
+import { ProviderPlaybackAdapter } from "./router";
 import {
   anticipatedState,
   buildUpdateArgs,
@@ -46,7 +47,7 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
 
   const stateRef = useRef<PlaybackState | null>(null);
   const optimisticRef = useRef<PlaybackState | null>(null);
-  const adapterRef = useRef<SampleAudioAdapter | null>(null);
+  const adapterRef = useRef<PlaybackAdapter | null>(null);
   const naturalEndRef = useRef<NaturalEndHandler>(
     options?.onTrackNaturalEnd ?? neverHandledTrackEnd,
   );
@@ -65,23 +66,28 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
     if (!adapter) {
       return;
     }
-    if (!next.trackId || next.status === "idle") {
+    const track = resolveMusicTrack(next.trackId);
+    if (!track || next.status === "idle") {
       if (adapter.isPlaying()) {
         adapter.pause();
       }
       return;
     }
-    if (next.status === "playing") {
-      adapter.loadTrack(next.trackId);
-      if (next.positionMs > 0) {
-        adapter.seek(next.positionMs);
+    try {
+      adapter.loadTrack(track);
+    } catch (err) {
+      if (adapter.isPlaying()) {
+        adapter.pause();
       }
+      setError(getPlaybackErrorMessage(err));
+      return;
+    }
+    if (next.positionMs > 0) {
+      adapter.seek(next.positionMs);
+    }
+    if (next.status === "playing") {
       adapter.play();
     } else {
-      adapter.loadTrack(next.trackId);
-      if (next.positionMs > 0) {
-        adapter.seek(next.positionMs);
-      }
       adapter.pause();
     }
   }, []);
@@ -113,7 +119,7 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
       }
       let args;
       try {
-        args = buildUpdateArgs(current, command);
+        args = buildUpdateArgs(current, command, resolveMusicTrack);
       } catch (err) {
         setError(getPlaybackErrorMessage(err));
         return;
@@ -157,10 +163,12 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
       return;
     }
 
-    const adapter = new SampleAudioAdapter();
+    const adapter = new ProviderPlaybackAdapter(
+      (providerId) => getMusicProvider(providerId)?.createPlaybackAdapter() ?? null,
+    );
     adapter.setOnEnded(() => {
       const currentTrackId = stateRef.current?.trackId ?? null;
-      const track = getSampleTrack(currentTrackId);
+      const track = resolveMusicTrack(currentTrackId);
       if (naturalEndRef.current(currentTrackId)) {
         return;
       }

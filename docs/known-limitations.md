@@ -1,10 +1,15 @@
 # Known limitations and future improvements
 
-Recorded for the Milestone 10 release. Each item notes the current behavior and a
-suggested follow-up.
+Recorded through Milestone 12 shared playlists. Each item notes the current
+behavior and a suggested follow-up.
 
 ## Verification gaps
 
+- **Real-provider playback and synchronization are not implemented or verified.**
+  Milestone 11 conditionally selected Audius after a read-only API POC, but the app
+  still plays only bundled sample tracks. Two-browser provider playback, autoplay
+  after remote commands, seeking, drift correction, and end-of-track behavior remain
+  Milestone 16 work.
 - **Hosted Realtime is not yet verified end to end.** Private channel policies are
   installed by the Realtime migrations and pass the local Playwright suite, but
   enforcement on a hosted project also requires two dashboard settings (disable
@@ -18,18 +23,46 @@ suggested follow-up.
   Postgres 16 without the Realtime schema or GoTrue; it sets `request.jwt.claim.sub`
   directly. It proves RLS/RPC behavior but not Realtime policy evaluation. The
   Playwright suite covers local Realtime policy evaluation separately.
+- **Local Realtime cold starts can delay the first subscription.** After an idle
+  period, one Milestone 12 Playwright run missed the first presence update until
+  the Realtime tenant initialized. Immediate reruns and the final full suite
+  passed. CI should warm the Realtime stack or retry the first Realtime assertion.
 
 ## Product scope
 
-- **Mock catalog only.** Playback uses bundled sample tracks (`getSampleTrack`);
-  there is no streaming-provider integration or rights management.
+- **Mock catalog only in the product.** Playback and shared playlists use bundled
+  sample tracks through a provider-neutral `MusicProvider` registry; only the
+  sample provider is registered. Milestone 11 conditionally selected Audius for
+  the future full-track integration, but no streaming provider or provider rights
+  management is wired into the app yet. Playlist adds are validated against the
+  registered provider, so the same provider boundary can later serve real tracks.
+- **Provider rights and synchronization need legal review.** Audius's OML grants
+  music-player streaming/public-performance rights and its API does not ban the
+  intended use, but neither Audius nor the Jamendo fallback explicitly names
+  synchronized listening. The app plans to coordinate two independent official
+  streams, not proxy or rebroadcast one stream. This interpretation needs legal
+  confirmation before production.
+- **Provider metadata caching is constrained.** Audius limits API caching to the
+  session, and Jamendo prohibits offline caching. Milestone 12 stores a
+  provider-neutral snapshot (`title`, `artist`, `duration_ms`, `artwork_url`) next
+  to the stable provider/catalog key. That is acceptable for bundled sample tracks
+  but may exceed real-provider caching terms. Before Milestone 15, either persist
+  only stable IDs or confirm that the selected provider permits durable metadata
+  caching.
+- **Audius stream behavior varies by content node.** The POC observed
+  `206 Partial Content`, `audio/mpeg`, and `accept-ranges: bytes` on one track, but a
+  separate earlier test returned `200` and ignored Range. Seeking and drift behavior
+  must be measured per stream in Milestone 16.
 - **Rooms are two-person.** `create_room` defaults `max_members` to 2; larger rooms
   would require a product and RLS review.
 - **Presence is advisory.** Online status is derived from Realtime presence and is
   never used for authorization. A user can appear offline while still authorized.
-- **Fixed room/invite limits.** Invite TTL defaults to 168 hours, outstanding
-  invites are capped at 5 per room, and rate-limit windows are fixed sliding
-  windows per action rather than a token-bucket or leaky-bucket scheme.
+- **Fixed room, invite, and playlist limits.** Invite TTL defaults to 168 hours,
+  outstanding invites are capped at 5 per room, rooms have at most 2 members, and
+  each room is capped at 20 playlists with 100 tracks each. Playlist names are
+  limited to 60 characters and unique per room, case-insensitively. Rate-limit
+  windows are fixed sliding windows per action rather than a token-bucket or
+  leaky-bucket scheme.
 
 ## Reliability and security trade-offs
 
@@ -43,6 +76,11 @@ suggested follow-up.
   real protection is never putting the key in `VITE_*` variables or the build.
 - **No offline queue.** Network interruptions rely on resync-on-reconnect and React
   Query retries; there is no offline mutation queue.
+- **Optimistic playlist edits can briefly revert.** Playlist creates, renames,
+  deletes, and track changes render immediately, then reconcile with the server
+  snapshot. A rejected or stale revision refreshes the playlist state, so a failed
+  optimistic change can visibly disappear. Conflicting simultaneous edits surface
+  an error instead of retrying automatically.
 
 ## Future improvements
 
@@ -52,9 +90,10 @@ suggested follow-up.
   production credentials out of the repository.
 - Add durable, transaction-independent counting for failed sensitive operations if
   abuse of invalid attempts becomes a concern.
-- Add pagination or virtualized lists for rooms, notifications, and listening
-  history as data grows.
-- Introduce real streaming playback with a server-issued authorization token and
+- Add pagination or virtualized lists for rooms, notifications, listening history,
+  and playlist tracks if the current caps become insufficient.
+- Introduce real streaming playback after legal review of the selected provider's
+  terms, with official playback, attribution, session-safe metadata caching, and
   position reconciliation against the provider.
 - Add structured client telemetry (opt-in, PII-free) for Realtime connection
   health and RPC error rates.

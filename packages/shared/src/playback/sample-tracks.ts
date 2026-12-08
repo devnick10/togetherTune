@@ -1,9 +1,13 @@
+import type { MusicTrack } from "../music/types";
+
 export type SampleTrack = {
   id: string;
   name: string;
   frequencyHz: number;
   durationMs: number;
 };
+
+export const SAMPLE_PROVIDER_ID = "sample";
 
 export const MAX_PLAYBACK_POSITION_MS = 43_200_000;
 
@@ -18,4 +22,15 @@ export function getSampleTrack(trackId: string | null | undefined): SampleTrack 
     return null;
   }
   return SAMPLE_TRACKS.find((track) => track.id === trackId) ?? null;
+}
+
+export function sampleTrackToMusicTrack(track: SampleTrack): MusicTrack {
+  return {
+    provider: SAMPLE_PROVIDER_ID,
+    catalogKey: track.id,
+    title: track.name,
+    artist: null,
+    durationMs: track.durationMs,
+    artworkUrl: null,
+  };
 }

@@ -1,7 +1,8 @@
-import { getSampleTrack } from "@togethertune/shared";
+import { SAMPLE_PROVIDER_ID, getSampleTrack } from "@togethertune/shared";
+import type { MusicTrack, SampleTrack } from "@togethertune/shared";
 
 export interface PlaybackAdapter {
-  loadTrack(trackId: string): void;
+  loadTrack(track: MusicTrack): void;
   play(): void;
   pause(): void;
   seek(positionMs: number): void;
@@ -20,35 +21,38 @@ export class SampleAudioAdapter implements PlaybackAdapter {
   private audioContext: AudioContext | null = null;
   private oscillator: OscillatorNode | null = null;
   private gain: GainNode | null = null;
-  private trackId: string | null = null;
+  private sample: SampleTrack | null = null;
   private positionMs = 0;
   private startedAt = 0;
   private playing = false;
   private endTimer: number | null = null;
   private onEnded: (() => void) | null = null;
 
-  loadTrack(trackId: string): void {
-    const track = getSampleTrack(trackId);
-    if (!track) {
+  loadTrack(track: MusicTrack): void {
+    if (track.provider !== SAMPLE_PROVIDER_ID) {
+      throw new Error("unsupported_provider");
+    }
+    const sample = getSampleTrack(track.catalogKey);
+    if (!sample) {
       throw new Error("invalid_track");
     }
     this.stopCurrent();
-    this.trackId = trackId;
+    this.sample = sample;
     this.positionMs = 0;
     this.playing = false;
     this.clearEndTimer();
   }
 
   play(): void {
-    const track = getSampleTrack(this.trackId);
-    if (!track || this.playing) {
+    const sample = this.sample;
+    if (!sample || this.playing) {
       return;
     }
     this.ensureAudioContext();
     this.startOscillator();
     this.playing = true;
     this.startedAt = Date.now();
-    this.scheduleEnd(track.durationMs - this.positionMs);
+    this.scheduleEnd(sample.durationMs - this.positionMs);
   }
 
   pause(): void {
@@ -62,14 +66,14 @@ export class SampleAudioAdapter implements PlaybackAdapter {
   }
 
   seek(positionMs: number): void {
-    const track = getSampleTrack(this.trackId);
-    const clamped = Math.max(0, Math.min(positionMs, track ? track.durationMs : positionMs));
+    const sample = this.sample;
+    const clamped = Math.max(0, Math.min(positionMs, sample ? sample.durationMs : positionMs));
     this.positionMs = clamped;
     if (this.playing) {
       this.stopOscillator();
       this.startOscillator();
       this.startedAt = Date.now();
-      this.scheduleEnd((track?.durationMs ?? 0) - clamped);
+      this.scheduleEnd((sample?.durationMs ?? 0) - clamped);
     }
   }
 
@@ -77,9 +81,8 @@ export class SampleAudioAdapter implements PlaybackAdapter {
     if (!this.playing || !this.startedAt) {
       return this.positionMs;
     }
-    const track = getSampleTrack(this.trackId);
     const elapsed = Date.now() - this.startedAt;
-    const cap = track ? track.durationMs : Number.MAX_SAFE_INTEGER;
+    const cap = this.sample ? this.sample.durationMs : Number.MAX_SAFE_INTEGER;
     return Math.max(0, Math.min(cap, this.positionMs + elapsed));
   }
 
@@ -111,14 +114,14 @@ export class SampleAudioAdapter implements PlaybackAdapter {
   }
 
   private startOscillator(): void {
-    const track = getSampleTrack(this.trackId);
-    if (!this.audioContext || !track) {
+    const sample = this.sample;
+    if (!this.audioContext || !sample) {
       return;
     }
     const oscillator = this.audioContext.createOscillator();
     const gain = this.audioContext.createGain();
     oscillator.type = "sine";
-    oscillator.frequency.value = track.frequencyHz;
+    oscillator.frequency.value = sample.frequencyHz;
     gain.gain.value = 0.16;
     oscillator.connect(gain);
     gain.connect(this.audioContext.destination);

@@ -2,9 +2,9 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 
 import { Button } from "../components/ui/Button";
-import { EmptyState } from "../components/ui/EmptyState";
 import { getAuthErrorMessage } from "../features/auth/authErrors";
 import { useAuth } from "../features/auth/useAuth";
+import { listMusicProviders } from "../features/music/registry";
 
 export function SettingsPage() {
   const { user, signOut } = useAuth();
@@ -69,10 +69,26 @@ export function SettingsPage() {
         </Button>
       </section>
 
-      <EmptyState
-        title="Music provider"
-        description="Connected provider status will appear here when a provider adapter exists."
-      />
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-6">
+        <h2 className="text-base font-semibold text-zinc-100">Music providers</h2>
+        <p className="mt-2 text-sm text-zinc-400">
+          Playback and queues are provider-agnostic. Adding a provider only requires registering its
+          catalog and playback adapter.
+        </p>
+        <ul className="mt-4 flex flex-col gap-2">
+          {listMusicProviders().map((provider) => (
+            <li
+              key={provider.id}
+              className="flex items-center justify-between gap-3 rounded-md border border-zinc-800 bg-zinc-950/60 px-3 py-2"
+            >
+              <span className="text-sm text-zinc-100">{provider.label}</span>
+              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                Available
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

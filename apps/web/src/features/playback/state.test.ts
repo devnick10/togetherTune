@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { SAMPLE_TRACKS } from "@togethertune/shared";
+import { SAMPLE_TRACKS, sampleTrackToMusicTrack } from "@togethertune/shared";
+import type { MusicTrack } from "@togethertune/shared";
 
 import {
   anticipatedState,
@@ -16,6 +17,23 @@ import type { PlaybackState, ServerPlaybackRow } from "./types";
 
 const ROOM = "11111111-1111-1111-1111-111111111111";
 const USER = "22222222-2222-2222-2222-222222222222";
+
+const EXTERNAL_TRACK: MusicTrack = {
+  provider: "external",
+  catalogKey: "external:track:1",
+  title: "External track",
+  artist: "External artist",
+  durationMs: 180_000,
+  artworkUrl: null,
+};
+
+function resolveTrack(trackId: string): MusicTrack | null {
+  const sample = SAMPLE_TRACKS.find((track) => track.id === trackId);
+  if (sample) {
+    return sampleTrackToMusicTrack(sample);
+  }
+  return trackId === EXTERNAL_TRACK.catalogKey ? EXTERNAL_TRACK : null;
+}
 
 function row(overrides: Partial<ServerPlaybackRow> = {}): ServerPlaybackRow {
   return {
@@ -88,6 +106,7 @@ describe("buildUpdateArgs", () => {
       {
         status: "playing",
       },
+      resolveTrack,
     );
     expect(args).toMatchObject({
       expectedRevision: 3,
@@ -102,6 +121,7 @@ describe("buildUpdateArgs", () => {
     const args = buildUpdateArgs(
       state({ revision: 1, status: "playing", trackId: "sample-tone-440", positionMs: 50_000 }),
       { status: "playing", track: "sample-tone-220" },
+      resolveTrack,
     );
     expect(args).toMatchObject({ trackId: "sample-tone-220", positionMs: 0, seek: false });
   });
@@ -110,6 +130,7 @@ describe("buildUpdateArgs", () => {
     const args = buildUpdateArgs(
       state({ revision: 2, status: "playing", trackId: "sample-tone-660", positionMs: 10_000 }),
       { status: "playing", seekTo: 7_777 },
+      resolveTrack,
     );
     expect(args).toMatchObject({ trackId: "sample-tone-660", positionMs: 7_777, seek: true });
   });
@@ -118,23 +139,39 @@ describe("buildUpdateArgs", () => {
     const args = buildUpdateArgs(
       state({ revision: 100, status: "playing", trackId: "sample-tone-440", positionMs: 42_000 }),
       { status: "paused" },
+      resolveTrack,
     );
     expect(args).toMatchObject({ positionMs: 42_000, seek: false });
   });
 
-  it("rejects starting playback without a track", () => {
-    expect(() => buildUpdateArgs(state(), { status: "playing" })).toThrow("invalid_track");
+  it("accepts a track from any registered provider", () => {
+    const args = buildUpdateArgs(
+      state(),
+      { status: "playing", track: EXTERNAL_TRACK.catalogKey },
+      resolveTrack,
+    );
+    expect(args.trackId).toBe(EXTERNAL_TRACK.catalogKey);
   });
 
-  it("rejects an unknown track id", () => {
-    expect(() => buildUpdateArgs(state(), { status: "playing", track: "not-a-track" })).toThrow(
+  it("rejects starting playback without a track", () => {
+    expect(() => buildUpdateArgs(state(), { status: "playing" }, resolveTrack)).toThrow(
       "invalid_track",
     );
   });
 
+  it("rejects an unknown track id", () => {
+    expect(() =>
+      buildUpdateArgs(state(), { status: "playing", track: "not-a-track" }, resolveTrack),
+    ).toThrow("invalid_track");
+  });
+
   it("rejects out-of-range seeks", () => {
     expect(() =>
-      buildUpdateArgs(state({ trackId: "sample-tone-220" }), { status: "playing", seekTo: -1 }),
+      buildUpdateArgs(
+        state({ trackId: "sample-tone-220" }),
+        { status: "playing", seekTo: -1 },
+        resolveTrack,
+      ),
     ).toThrow("invalid_position");
   });
 });
@@ -317,7 +354,7 @@ describe("estimatedPosition", () => {
       positionMs: 20_000,
       updatedAt: "2026-10-12T00:00:00.000Z",
     });
-    expect(estimatedPosition(paused, Date.parse("2026-10-12T00:00:30.000Z"))).toBe(20_000);
+    expect(estimatedPosition(paused, Date.parse("2026-10-12T00:00:30.000Z"), 120_000)).toBe(20_000);
   });
 
   it("extrapolates forward while playing, accounting for clock skew", () => {
@@ -330,7 +367,9 @@ describe("estimatedPosition", () => {
     });
     // Server wrote 00:00:00 which is client 00:00:00 minus 10s, so at client
     // 00:00:30 the server-stamped anchor is 40s old.
-    expect(estimatedPosition(playing, Date.parse("2026-10-12T00:00:30.000Z"))).toBe(50_000);
+    expect(estimatedPosition(playing, Date.parse("2026-10-12T00:00:30.000Z"), 120_000)).toBe(
+      50_000,
+    );
   });
 
   it("never exceeds the sample track duration", () => {
@@ -341,7 +380,11 @@ describe("estimatedPosition", () => {
       positionMs: (mid?.durationMs ?? 0) - 1_000,
       updatedAt: "2026-10-12T00:00:00.000Z",
     });
-    const result = estimatedPosition(playing, Date.parse("2026-10-12T00:02:00.000Z"));
+    const result = estimatedPosition(
+      playing,
+      Date.parse("2026-10-12T00:02:00.000Z"),
+      mid?.durationMs,
+    );
     expect(result).toBeLessThanOrEqual(mid?.durationMs ?? 0);
   });
 });

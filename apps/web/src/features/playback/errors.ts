@@ -6,6 +6,7 @@ const PLAYBACK_ERROR_MESSAGES: ReadonlyArray<{ match: string; message: string }>
   { match: "room not active", message: "This room is no longer active." },
   { match: "not a member", message: "You are no longer a member of this room." },
   { match: "invalid track", message: "That track is not available." },
+  { match: "unsupported provider", message: "That track's provider is not available." },
   { match: "invalid status", message: "That playback action is not allowed." },
   { match: "invalid position", message: "That position is out of range." },
   { match: "failed to fetch", message: "Network error. Check your connection and try again." },

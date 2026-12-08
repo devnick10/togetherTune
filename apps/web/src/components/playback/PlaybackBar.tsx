@@ -1,10 +1,13 @@
-import { SAMPLE_TRACKS, getSampleTrack, nextQueueEntry } from "@togethertune/shared";
+import { nextQueueEntry } from "@togethertune/shared";
 import { useEffect, useState } from "react";
 
+import { getDefaultMusicProvider, resolveMusicTrack } from "../../features/music/registry";
 import { estimatedPosition } from "../../features/playback/state";
 import { useRoomPlayback } from "../../features/playback/useRoomPlayback";
 import { useRoomQueue } from "../../features/queue/useRoomQueue";
 import { QueuePanel } from "./QueuePanel";
+
+const BROWSE_TRACKS = getDefaultMusicProvider().browse();
 
 function formatPosition(ms: number): string {
   const totalSeconds = ms <= 0 ? 0 : Math.floor(ms / 1000);
@@ -40,11 +43,15 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
     return () => window.clearInterval(id);
   }, [state?.status]);
 
-  const track = getSampleTrack(state?.trackId);
+  const track = resolveMusicTrack(state?.trackId);
   const duration = track?.durationMs ?? 0;
-  const estimated = state ? Math.round(estimatedPosition(state, Date.now())) : 0;
+  const estimated = state ? Math.round(estimatedPosition(state, Date.now(), track?.durationMs)) : 0;
   const shown = scrub !== null ? scrub : estimated;
   const isDragging = scrub !== null && state !== null;
+  const trackOptions =
+    track && !BROWSE_TRACKS.some((candidate) => candidate.catalogKey === track.catalogKey)
+      ? [...BROWSE_TRACKS, track]
+      : BROWSE_TRACKS;
 
   if (!state) {
     return (
@@ -95,18 +102,18 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
 
         {state.status === "idle" || !state.trackId ? (
           <div className="flex flex-col gap-2">
-            <p className="text-xs text-zinc-400">No track playing. Start a sample tone.</p>
+            <p className="text-xs text-zinc-400">No track playing. Choose a track to start.</p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {SAMPLE_TRACKS.map((sample) => (
+              {BROWSE_TRACKS.map((candidate) => (
                 <button
-                  key={sample.id}
+                  key={candidate.catalogKey}
                   type="button"
-                  onClick={() => controls.startTrack(sample.id)}
+                  onClick={() => controls.startTrack(candidate.catalogKey)}
                   className="flex flex-col gap-0.5 rounded-md border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-left transition-colors hover:border-violet-700 hover:bg-violet-950/30"
                 >
-                  <span className="text-sm text-zinc-100">{sample.name}</span>
+                  <span className="text-sm text-zinc-100">{candidate.title}</span>
                   <span className="text-[11px] text-zinc-500">
-                    {formatPosition(sample.durationMs)}
+                    {formatPosition(candidate.durationMs)}
                   </span>
                 </button>
               ))}
@@ -116,7 +123,7 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="truncate text-sm font-medium text-zinc-100">
-                {track?.name ?? "Unknown track"}
+                {track?.title ?? "Unknown track"}
               </p>
               <span
                 className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
@@ -198,9 +205,9 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
                   onChange={(event) => controls.startTrack(event.target.value)}
                   className="rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-200"
                 >
-                  {SAMPLE_TRACKS.map((sample) => (
-                    <option key={sample.id} value={sample.id}>
-                      {sample.name}
+                  {trackOptions.map((candidate) => (
+                    <option key={candidate.catalogKey} value={candidate.catalogKey}>
+                      {candidate.title}
                     </option>
                   ))}
                 </select>

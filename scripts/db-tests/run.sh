@@ -89,6 +89,9 @@ psql_run -f - < "$SCRIPT_DIR/10-playback.sql"
 echo "Running queue SQL assertions..."
 psql_run -f - < "$SCRIPT_DIR/20-queue.sql"
 
+echo "Running playlist SQL assertions..."
+psql_run -f - < "$SCRIPT_DIR/25-playlists.sql"
+
 echo "Running social SQL assertions..."
 psql_run -f - < "$SCRIPT_DIR/30-social.sql"
 
@@ -101,6 +104,10 @@ CAROL="00000000-0000-0000-0000-000000000003"
 DAVE="00000000-0000-0000-0000-000000000004"
 ERIN="00000000-0000-0000-0000-000000000005"
 FRANK="00000000-0000-0000-0000-000000000006"
+M12_ALICE="00000000-0000-0000-0000-00000000a001"
+M12_BOB="00000000-0000-0000-0000-00000000a002"
+M12_CAROL="00000000-0000-0000-0000-00000000a003"
+M12_OWNER="00000000-0000-0000-0000-00000000a004"
 
 echo "Checking RLS row visibility..."
 m5_room="$(psql_query <<SQL
@@ -267,6 +274,132 @@ if [ "$q_successes" -eq 1 ] && [ "$q_conflicts" -eq 1 ] && [ "$q_count" = "1" ] 
   ok "two concurrent baseline enqueues yield exactly one appended entry and one conflict"
 else
   fail "queue concurrency (rcs=$rc_q_a,$rc_q_b count=$q_count rev=$q_rev pos=$q_pos)"
+fi
+
+echo "Checking playlist RLS row visibility..."
+m12_room="$(psql_query <<SQL
+select id::text from public.rooms where name = 'M12 Playlist Room' limit 1;
+SQL
+)"
+alice_playlist_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M12_ALICE';
+select count(*) from public.playlists where room_id = '$m12_room';
+SQL
+)"
+if [ "$alice_playlist_rows" = "1" ]; then ok "member sees their room playlists"; else fail "member playlist visibility (got '$alice_playlist_rows')"; fi
+
+alice_playlist_track_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M12_ALICE';
+select count(*) from public.playlist_tracks where room_id = '$m12_room';
+SQL
+)"
+if [ "$alice_playlist_track_rows" = "1" ]; then ok "member sees their room playlist tracks"; else fail "member playlist track visibility (got '$alice_playlist_track_rows')"; fi
+
+alice_playlist_state_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M12_ALICE';
+select count(*) from public.room_playlist_state where room_id = '$m12_room';
+SQL
+)"
+if [ "$alice_playlist_state_rows" = "1" ]; then ok "member sees their room playlist revision"; else fail "member playlist revision visibility (got '$alice_playlist_state_rows')"; fi
+
+carol_playlist_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M12_CAROL';
+select count(*) from public.playlists where room_id = '$m12_room';
+SQL
+)"
+if [ "$carol_playlist_rows" = "0" ]; then ok "non-member sees no playlists"; else fail "non-member playlist visibility (got '$carol_playlist_rows')"; fi
+
+carol_playlist_track_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M12_CAROL';
+select count(*) from public.playlist_tracks where room_id = '$m12_room';
+SQL
+)"
+if [ "$carol_playlist_track_rows" = "0" ]; then ok "non-member sees no playlist tracks"; else fail "non-member playlist track visibility (got '$carol_playlist_track_rows')"; fi
+
+carol_playlist_state_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M12_CAROL';
+select count(*) from public.room_playlist_state where room_id = '$m12_room';
+SQL
+)"
+if [ "$carol_playlist_state_rows" = "0" ]; then ok "non-member sees no playlist revisions"; else fail "non-member playlist revision visibility (got '$carol_playlist_state_rows')"; fi
+
+echo "Checking direct playlist writes are blocked by RLS..."
+if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M12_ALICE';
+insert into public.playlists (room_id, name, created_by)
+values ('$m12_room', 'Direct write', '$M12_ALICE');
+SQL
+then
+  fail "direct playlist insert allowed"
+else
+  ok "direct playlist insert denied"
+fi
+
+echo "Checking concurrent playlist mutations serialize on the advisory lock..."
+m12_race_room="$(psql_query <<SQL
+set request.jwt.claim.sub = '$M12_OWNER';
+select id::text from public.create_room('M12 Race Playlist Room');
+SQL
+)"
+m12_race_room="$(printf '%s' "$m12_race_room" | tr -d '[:space:]' || true)"
+m12_race_playlist="$(psql_query <<SQL
+set request.jwt.claim.sub = '$M12_OWNER';
+select public.create_playlist('$m12_race_room', 0, 'Race list')->'playlists'->0->>'id';
+SQL
+)"
+m12_race_playlist="$(printf '%s' "$m12_race_playlist" | tr -d '[:space:]' || true)"
+out_p_a="$(mktemp)"
+out_p_b="$(mktemp)"
+docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >"$out_p_a" 2>&1 <<SQL &
+set request.jwt.claim.sub = '$M12_OWNER';
+select public.add_playlist_track('$m12_race_room', 1, '$m12_race_playlist', 'sample', 'sample-tone-220');
+SQL
+pid_p_a=$!
+docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >"$out_p_b" 2>&1 <<SQL &
+set request.jwt.claim.sub = '$M12_OWNER';
+select public.add_playlist_track('$m12_race_room', 1, '$m12_race_playlist', 'sample', 'sample-tone-220');
+SQL
+pid_p_b=$!
+set +e
+wait "$pid_p_a"
+rc_p_a=$?
+wait "$pid_p_b"
+rc_p_b=$?
+set -e
+rm -f "$out_p_a" "$out_p_b"
+
+p_successes=0
+p_conflicts=0
+for rc in "$rc_p_a" "$rc_p_b"; do
+  if [ "$rc" -eq 0 ]; then p_successes=$((p_successes + 1)); fi
+  if [ "$rc" -ne 0 ]; then p_conflicts=$((p_conflicts + 1)); fi
+done
+p_count="$(psql_query <<SQL
+select count(*) from public.playlist_tracks where playlist_id = '$m12_race_playlist';
+SQL
+)"
+p_rev="$(psql_query <<SQL
+select revision from public.room_playlist_state where room_id = '$m12_race_room';
+SQL
+)"
+p_pos="$(psql_query <<SQL
+select position from public.playlist_tracks where playlist_id = '$m12_race_playlist';
+SQL
+)"
+p_count="$(printf '%s' "$p_count" | tr -d '[:space:]' || true)"
+p_rev="$(printf '%s' "$p_rev" | tr -d '[:space:]' || true)"
+p_pos="$(printf '%s' "$p_pos" | tr -d '[:space:]' || true)"
+if [ "$p_successes" -eq 1 ] && [ "$p_conflicts" -eq 1 ] && [ "$p_count" = "1" ] && [ "$p_rev" = "2" ] && [ "$p_pos" = "1" ]; then
+  ok "two concurrent playlist adds yield exactly one entry and one conflict"
+else
+  fail "playlist concurrency (rcs=$rc_p_a,$rc_p_b count=$p_count rev=$p_rev pos=$p_pos)"
 fi
 
 echo "Checking friendship RLS row visibility..."
@@ -504,6 +637,8 @@ if [ "$authed_rooms" -ge 0 ] 2>/dev/null; then ok "authenticated can execute cli
 for internal in \
   "select public.check_rate_limit('x', 1, 60);" \
   "select public.queue_snapshot('00000000-0000-0000-0000-000000000000'::uuid);" \
+  "select public.playlist_snapshot('00000000-0000-0000-0000-000000000000'::uuid);" \
+  "select public.begin_playlist_mutation('00000000-0000-0000-0000-000000000000'::uuid, 0);" \
   "select public.friendship_pair_key('$ALICE'::uuid, '$BOB'::uuid);" \
   "select public.realtime_topic_room_id('queue:$m5_room');" \
   "select count(*) from public.rate_limit_events;" \
@@ -539,7 +674,8 @@ set role authenticated;
 set request.jwt.claim.sub = '$ALICE';
 select public.is_room_topic_member('presence:room:$m5_room')
    and public.is_room_topic_member('playback:$m5_room')
-   and public.is_room_topic_member('queue:$m5_room');
+   and public.is_room_topic_member('queue:$m5_room')
+   and public.is_room_topic_member('playlists:$m5_room');
 SQL
 )"
 if [ "$alice_topic" = "t" ]; then ok "member is authorized for their room topics"; else fail "member topic auth (got '$alice_topic')"; fi

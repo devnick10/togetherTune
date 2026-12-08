@@ -975,3 +975,330 @@ Do not implement authentication, database tables, realtime playback, or other pr
 **First milestone success condition:** TogetherTune has a clean, reproducible pnpm/Turborepo monorepo with a working React + Vite + TypeScript frontend and verified build commands.
 
 Once that is complete, proceed to Milestone 1.
+
+---
+
+## 17. Post-Milestone-10 Roadmap: Free Music, Shared Playlists, Queue, and Chat
+
+Milestones 0–10 are considered implemented and tested by the project owner. The
+following milestones are planned next. These product decisions are the current
+direction; do not silently revert to a Spotify-first product.
+
+### Product direction and agreed decisions
+
+TogetherTune's primary purpose is to let two people in different locations listen
+to music together without either person needing to pay for a music subscription.
+
+- **Shared listening is the core experience.** Do not optimize for private,
+  individual listening; users already have personal music apps.
+- **Shared playlists only.** Both room members collaborate on the same playlists.
+  Do not add personal/private playlists as a product feature.
+- A **playlist** is the room's shared collection of songs saved for future listening.
+- The **queue** is the ordered list for the current listening session.
+- Both members can add, remove, and reorder songs in shared playlists and the queue.
+- Queue actions:
+  - **Add to queue:** append the song to the end.
+  - **Play next:** put it immediately after the currently playing song.
+  - **Play now:** request an immediate room-wide switch to that song.
+  - **Drag and drop:** change the shared queue order for both listeners.
+- Chat is for conversation while listening. Song selection should primarily happen
+  through the shared playlist and queue, not by treating chat as the music catalog.
+- Chat can include lightweight song feedback (like, dislike, replay) and automatic
+  room activity updates (song added, playback changed, queue reordered).
+- Keep the application free to use. Do not make paid services or subscriptions a
+  requirement for the core experience.
+
+### Milestone 11 — Free music provider research and validation
+
+**Goal:** Identify a legitimate music source that can support the intended free,
+full-track, two-listener experience before committing to an integration.
+
+Tasks:
+
+1. Create a provider comparison document covering candidate sources.
+2. For each candidate, verify official API/player availability, developer terms,
+   content licenses, embedding rules, attribution requirements, geographic
+   restrictions, account requirements, rate limits, and free-tier limits.
+3. Determine whether both users can legally play full tracks independently without
+   either user needing a paid subscription.
+4. Record ad behavior, autoplay/user-gesture requirements, background playback
+   restrictions, and whether interruptions make synchronization unreliable.
+5. Confirm whether the provider permits the intended synchronized/social listening
+   use case. Do not infer permission from the existence of an embed player.
+6. Build a small proof of concept only for candidates whose official terms permit
+   the intended use.
+7. Record a go/no-go decision, limitations, source links, and date checked.
+
+Acceptance criteria:
+
+- At least one candidate is evaluated against every requirement, or the document
+  explicitly concludes that no candidate currently meets the goal.
+- No unofficial/private API, audio extraction, stream proxying, DRM bypass, ad
+  blocking, or unauthorized rebroadcasting is proposed.
+- No provider is selected merely because search or embedding is free.
+- The plan states honestly whether free full-track playback is feasible.
+
+**Outcome (2026-12-08):** Conditional **go** for Audius as the primary provider,
+with Jamendo as a non-commercial fallback. Audius documents a free API plan, and
+its Open Music License grants music-player applications streaming/public-performance
+rights. A read-only POC confirmed search, stream resolution, CORS, and HTTP range
+streaming without credentials. Jamendo is viable only for a non-commercial app and
+requires per-track Creative Commons compliance, attribution, backlinks, and no
+offline caching. Spotify, YouTube/YouTube Music, Deezer, Apple Music, SoundCloud,
+Bandcamp, Free Music Archive, and Internet Archive are not suitable as the free
+full-track foundation. Neither Audius nor Jamendo explicitly names synchronized
+listening, so legal review is required before production; the app will use two
+independent official streams rather than one shared stream or rebroadcast. Persistent
+provider metadata caching also needs review because Audius limits caching to the
+session and Jamendo prohibits offline caching. See
+`docs/music-provider-comparison.md` and `scripts/provider-poc/audius.mjs`.
+
+### Milestone 12 — Collaborative shared playlists
+
+**Goal:** Give both room members one shared place to collect and manage songs.
+
+Tasks:
+
+1. Implement persistent room-owned playlists and playlist tracks. Playlists are
+   shared resources, not personal/private user libraries.
+2. Support creating, renaming, and deleting a shared playlist.
+3. Allow either room member to add and remove tracks.
+4. Allow both members to reorder playlist tracks.
+5. Store provider-neutral metadata snapshots and stable provider/catalog identifiers;
+   validate them through the registered provider. Apply the M11 caching finding:
+   persist only what the selected provider allows, prefer stable IDs, and re-resolve
+   provider metadata when the terms require session-only caching.
+6. Record who added each track and when.
+7. Enforce room membership and playlist permissions with constraints and RLS.
+8. Publish playlist changes through the room's authorized Realtime channel.
+9. Handle simultaneous edits with database-controlled ordering or revision checks.
+10. Add loading, empty, error, and optimistic-update rollback states.
+
+Suggested data model:
+
+- `playlists`: `id`, `room_id`, `name`, `created_by`, `created_at`, `updated_at`.
+- `playlist_tracks`: `id`, `playlist_id`, `position`, `provider`, `catalog_key`,
+  metadata snapshot, `added_by`, `created_at`.
+
+Acceptance criteria:
+
+- Both members see the same shared playlists and track order.
+- Either member can add, remove, and reorder tracks.
+- Non-members cannot read or modify room playlists.
+- Concurrent changes do not silently duplicate, lose, or corrupt entries.
+- No personal/private playlist feature is introduced.
+
+**Outcome (2026-12-08):** Complete. Added the `playlists`, `playlist_tracks`, and
+`room_playlist_state` tables plus playlist RPCs in migration
+`20261208000000_create_playlists.sql`. Shared playlists are room-owned, capped at 20
+per room and 100 tracks per playlist, and use case-insensitive unique names. RPCs
+run under a per-room advisory lock with a room revision; stale revisions return a
+conflict instead of silently overwriting newer edits. RLS gives members read access
+only, direct writes are blocked, and playlist changes publish through the
+authorized `playlists:<room-id>` Realtime topic. The room UI supports create,
+rename, two-step delete, add, remove, and reorder with optimistic updates that
+refresh and roll back on failure. Track adds persist provider-neutral metadata
+snapshots after registry validation; only the sample provider is registered, so the
+provider caching terms from Milestone 11 still need review before real-provider
+integration. Database tests cover playlist RPC behavior, caps, RLS visibility,
+direct-write denial, concurrent mutations, and topic authorization. Playwright
+covers a two-session create/add/reorder/rename/remove/delete journey including
+Realtime propagation and the mobile layout. Verification: `pnpm typecheck`,
+`pnpm lint`, `pnpm test` (40 shared + 132 web tests), `pnpm build`,
+`pnpm format:check`, `bash scripts/db-tests/run.sh`, and `pnpm e2e` (4 Playwright
+tests) all passed. The migration was applied to the local Supabase database only;
+hosted application still requires explicit confirmation.
+
+### Milestone 13 — Collaborative queue and playback choices
+
+**Goal:** Make queue management natural for two people sharing one listening session.
+
+Tasks:
+
+1. Keep the current-session queue separate from saved shared playlists.
+2. Implement **Add to queue** to append a track.
+3. Implement **Play next** to insert a track immediately after the current track.
+4. Implement **Play now** as an authorized room-wide command that switches both
+   listeners to the selected track.
+5. Add drag-and-drop queue reordering with an accessible keyboard alternative.
+6. Allow either member to remove queued tracks.
+7. Define behavior when the current track ends, is removed, or is unavailable.
+8. Keep queue order authoritative in the database and synchronize it through
+   Supabase Realtime.
+9. Use transactional updates/revisions for simultaneous adds, removals, reorders,
+   and Play now commands.
+10. Show who added each item and provide feedback when the other member changes
+    the queue.
+
+Acceptance criteria:
+
+- Both listeners see the same queue and order.
+- Add to queue, Play next, Play now, remove, and reorder behave as documented.
+- Play now changes authoritative room playback state, not only the requesting
+  user's local player.
+- Concurrent operations cannot silently corrupt queue order.
+- Reconnecting clients recover the latest queue and playback state.
+- Drag-and-drop has a keyboard-accessible alternative.
+
+### Milestone 14 — Room chat, song feedback, and activity updates
+
+**Goal:** Let both people talk and react while listening without turning chat into
+a separate music-selection system.
+
+Tasks:
+
+1. Implement room-scoped text messages with pagination.
+2. Enforce room membership, message length limits, input validation, and sensible
+   rate limits through database policies and trusted mutation paths.
+3. Show sender identity and message timestamps.
+4. Add lightweight song feedback/reactions such as like, dislike, and replay.
+5. Allow reactions to the currently playing song or a song in the shared playlist
+   or queue without requiring users to send the song as a chat message.
+6. Add automatic activity items for meaningful events: a member added a song,
+   changed queue order, selected Play next/Play now, or started/paused playback.
+7. Visually distinguish system activity from messages written by a person.
+8. Add Realtime delivery, pagination, loading/error states, and reconnect recovery.
+9. Define message retention and moderation/abuse handling for a private room.
+
+Suggested data model:
+
+- `room_messages`: `id`, `room_id`, `user_id`, `body`, `created_at`.
+- `song_feedback` or `room_song_reactions`: `id`, `room_id`, `track_id`,
+  `user_id`, `reaction`, `created_at`, `updated_at`.
+- Reuse the existing room event/activity model where appropriate; avoid duplicating
+  the same event across multiple tables without a reason.
+
+Acceptance criteria:
+
+- Both members can exchange messages in real time.
+- Users cannot read or write messages in rooms they do not belong to.
+- Song feedback belongs to the correct room, track, and user.
+- Activity updates are clearly distinguished from chat messages.
+- Reconnect and pagination do not lose or duplicate visible messages.
+- Chat is not required to add songs to playlists or the queue.
+
+### Milestone 15 — Implement the selected free music provider
+
+**Goal:** Add full-track playback only if Milestone 11 identifies a provider whose
+official terms and technical capabilities support the intended use.
+
+Tasks:
+
+1. Document verified provider constraints and the permitted playback flow before
+   implementation.
+2. Implement the provider as a `MusicProvider` and `PlaybackAdapter` behind the
+   existing provider-neutral interfaces.
+3. Keep provider-specific API calls and credentials out of the browser where
+   required; never expose privileged secrets in `VITE_*` variables.
+4. Implement catalog search/resolve and the provider's official playback method.
+5. Handle unavailable tracks, geographic restrictions, account requirements,
+   autoplay restrictions, rate limits, and provider errors.
+6. Preserve the sample-audio adapter for deterministic development and tests.
+7. Do not make an integration requiring paid subscriptions the foundation of the
+   free two-person experience. Optional integrations must be labeled honestly.
+
+Acceptance criteria:
+
+- The provider's official terms support the implemented use case.
+- Both members can access the same supported full track without a required paid
+  subscription if it is presented as the free solution.
+- No audio is extracted, proxied, rebroadcast, or distributed outside the
+  provider-authorized player.
+- Provider failures are visible and recoverable.
+- Sample-audio tests continue to pass independently of the external provider.
+
+If no provider meets the goal, stop this milestone and document the limitation
+rather than implementing a non-compliant workaround or claiming the requirement
+has been met.
+
+### Milestone 16 — Real-provider synchronization and two-user reliability
+
+**Goal:** Validate synchronized playback with the selected provider, not only with
+sample audio.
+
+Tasks:
+
+1. Reuse authoritative room playback state and the provider-neutral adapter
+   boundary.
+2. Validate provider-specific play, pause, seek, track-change, and end-of-track
+   behavior for two independent clients.
+3. Measure synchronization drift under normal network conditions and artificial
+   latency.
+4. Handle ads, interruptions, buffering, autoplay rejection, expired sessions,
+   and provider disconnects where applicable.
+5. Reconcile playback after refresh, tab suspension, network loss, and room
+   re-entry.
+6. Define whether either member can control playback or whether a host/DJ mode is
+   required by provider constraints.
+7. Document measured synchronization tolerance; do not promise sample-accurate
+   playback unless tests demonstrate it.
+8. Add end-to-end tests using two authenticated browser sessions and the permitted
+   provider test path.
+
+Acceptance criteria:
+
+- Both clients converge on the same track and playback intent.
+- Drift is measured and remains within a documented tolerance for supported
+  conditions.
+- Stale events and simultaneous controls do not overwrite newer room state.
+- Refresh/reconnect restores the correct track, queue, and playback position.
+- Provider limitations are visible to users and documented.
+
+### Milestone 17 — Product polish and release validation
+
+**Goal:** Finish the shared listening experience and verify it end to end.
+
+Tasks:
+
+1. Review the room experience on desktop and mobile.
+2. Verify shared playlists, queue, chat, song feedback, and activity updates with
+   two separate authenticated users.
+3. Review keyboard accessibility, drag-and-drop alternatives, focus states, and
+   screen-reader labels.
+4. Review RLS, mutation validation, rate limits, and room isolation for all new
+   tables and operations.
+5. Add operational logs for provider failures, queue conflicts, chat delivery,
+   and playback synchronization without logging secrets or unnecessary personal
+   information.
+6. Update architecture, database, security, provider, and deployment docs.
+7. Record free-tier limits, provider dependencies, known issues, and recovery
+   procedures.
+8. Run the full test suite and a manual two-user acceptance test.
+
+Acceptance criteria:
+
+- Both members can manage the same shared playlists.
+- Both members can manage one synchronized queue using Add to queue, Play next,
+  Play now, and drag-and-drop reorder.
+- Both members can chat and give song feedback.
+- Both members see relevant room activity updates.
+- Playback uses only a verified, permitted provider or the existing sample-audio
+  path.
+- Security, mobile usability, reconnect behavior, and limitations are reviewed.
+- The project does not claim free full-track playback unless provider and two-user
+  tests demonstrate it.
+
+### Existing provider research notes
+
+Earlier Spotify and YouTube investigation remains useful background, but neither
+provider should be assumed to satisfy the core free full-track requirement.
+
+- Spotify Web Playback SDK requires Premium for full playback. Spotify search and
+  preview metadata may be useful as optional catalog functionality, but short
+  previews do not satisfy the full-song goal.
+- YouTube's official IFrame Player is video-based and can include ads and playback
+  interruptions. A free embed does not establish that synchronized social
+  listening is permitted or reliable. Verify current official policies before
+  implementation.
+- Do not use unofficial/private endpoints, audio extraction, stream proxying, DRM
+  bypasses, or ad blocking.
+- Re-check current provider documentation and terms during Milestone 11; provider
+  capabilities and policies can change.
+- The completed comparison, source links, dated terms review, POC result, and
+  conditional decision are in `docs/music-provider-comparison.md`.
+
+### Required report after each new milestone
+
+Use the required milestone report format from Section 15. Do not begin the next
+milestone until the current milestone's acceptance criteria, tests, known issues,
+and review have been reported.

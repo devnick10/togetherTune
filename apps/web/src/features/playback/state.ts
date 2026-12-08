@@ -1,4 +1,5 @@
-import { MAX_PLAYBACK_POSITION_MS, getSampleTrack } from "@togethertune/shared";
+import { MAX_PLAYBACK_POSITION_MS } from "@togethertune/shared";
+import type { MusicTrack } from "@togethertune/shared";
 
 import type {
   PlaybackCommand,
@@ -38,20 +39,23 @@ export function idleState(roomId: string): PlaybackState {
   };
 }
 
+export type TrackResolver = (trackId: string) => MusicTrack | null;
+
 /**
  * Translate a user command into the RPC arguments, validated against the
- * current authoritative state. Mirrors the SQL invariants in
- * `public.update_room_playback`.
+ * current authoritative state and the registered track catalog. Mirrors the
+ * SQL invariants in `public.update_room_playback`.
  */
 export function buildUpdateArgs(
   state: PlaybackState,
   command: PlaybackCommand,
+  resolveTrack: TrackResolver,
 ): UpdatePlaybackArgs {
   const changingTrack = command.track !== undefined;
   const changingPosition = command.seekTo !== undefined;
 
   if (changingTrack) {
-    if (command.track == null || !getSampleTrack(command.track)) {
+    if (command.track == null || !resolveTrack(command.track)) {
       throw new Error("invalid_track");
     }
   } else if (!state.trackId && command.status !== "idle") {
@@ -174,9 +178,14 @@ export function shouldCommitRpcResult(
 
 /**
  * Estimate the current playhead. While playing, extrapolate for drift using
- * the server anchor corrected for clock skew; cap at the track duration.
+ * the server anchor corrected for clock skew; cap at the known track duration,
+ * or the global maximum when the provider has not supplied one.
  */
-export function estimatedPosition(state: PlaybackState, nowMs: number): number {
+export function estimatedPosition(
+  state: PlaybackState,
+  nowMs: number,
+  durationMs?: number | null,
+): number {
   if (state.status !== "playing" || !state.updatedAt) {
     return Math.max(0, state.positionMs);
   }
@@ -187,8 +196,7 @@ export function estimatedPosition(state: PlaybackState, nowMs: number): number {
     return Math.max(0, state.positionMs);
   }
 
-  const track = getSampleTrack(state.trackId);
   const estimated = state.positionMs + elapsed;
-  const cap = track ? track.durationMs : MAX_PLAYBACK_POSITION_MS;
+  const cap = durationMs && durationMs > 0 ? durationMs : MAX_PLAYBACK_POSITION_MS;
   return Math.max(0, Math.min(cap, estimated));
 }
