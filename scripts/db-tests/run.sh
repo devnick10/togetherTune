@@ -95,6 +95,9 @@ psql_run -f - < "$SCRIPT_DIR/25-playlists.sql"
 echo "Running social SQL assertions..."
 psql_run -f - < "$SCRIPT_DIR/30-social.sql"
 
+echo "Running room social SQL assertions..."
+psql_run -f - < "$SCRIPT_DIR/35-room-social.sql"
+
 echo "Running security SQL assertions..."
 psql_run -f - < "$SCRIPT_DIR/40-security.sql"
 
@@ -108,6 +111,9 @@ M12_ALICE="00000000-0000-0000-0000-00000000a001"
 M12_BOB="00000000-0000-0000-0000-00000000a002"
 M12_CAROL="00000000-0000-0000-0000-00000000a003"
 M12_OWNER="00000000-0000-0000-0000-00000000a004"
+M14_ALICE="00000000-0000-0000-0000-00000000b001"
+M14_BOB="00000000-0000-0000-0000-00000000b002"
+M14_CAROL="00000000-0000-0000-0000-00000000b003"
 
 echo "Checking RLS row visibility..."
 m5_room="$(psql_query <<SQL
@@ -402,6 +408,76 @@ else
   fail "playlist concurrency (rcs=$rc_p_a,$rc_p_b count=$p_count rev=$p_rev pos=$p_pos)"
 fi
 
+echo "Checking room feed and reaction RLS row visibility..."
+m14_room="$(psql_query <<SQL
+select id::text from public.rooms where name = 'M14 Social Room' limit 1;
+SQL
+)"
+alice_feed_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M14_ALICE';
+select count(*) from public.room_feed_items where room_id = '$m14_room';
+SQL
+)"
+if [ "$alice_feed_rows" -gt 0 ] 2>/dev/null; then ok "member sees their room feed"; else fail "member feed visibility (got '$alice_feed_rows')"; fi
+
+bob_feed_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M14_BOB';
+select count(*) from public.room_feed_items where room_id = '$m14_room';
+SQL
+)"
+if [ "$bob_feed_rows" -gt 0 ] 2>/dev/null; then ok "second member sees their room feed"; else fail "second member feed visibility (got '$bob_feed_rows')"; fi
+
+carol_feed_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M14_CAROL';
+select count(*) from public.room_feed_items where room_id = '$m14_room';
+SQL
+)"
+if [ "$carol_feed_rows" = "0" ]; then ok "non-member sees no room feed"; else fail "non-member feed visibility (got '$carol_feed_rows')"; fi
+
+alice_reaction_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M14_ALICE';
+select count(*) from public.room_song_reactions where room_id = '$m14_room';
+SQL
+)"
+if [ "$alice_reaction_rows" -gt 0 ] 2>/dev/null; then ok "member sees their room reactions"; else fail "member reaction visibility (got '$alice_reaction_rows')"; fi
+
+carol_reaction_rows="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M14_CAROL';
+select count(*) from public.room_song_reactions where room_id = '$m14_room';
+SQL
+)"
+if [ "$carol_reaction_rows" = "0" ]; then ok "non-member sees no room reactions"; else fail "non-member reaction visibility (got '$carol_reaction_rows')"; fi
+
+echo "Checking direct room feed and reaction writes are blocked by RLS..."
+if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M14_ALICE';
+insert into public.room_feed_items (room_id, kind, actor_id, body)
+values ('$m14_room', 'message', '$M14_ALICE', 'direct write');
+SQL
+then
+  fail "direct room feed insert allowed"
+else
+  ok "direct room feed insert denied"
+fi
+
+if docker exec -i "$DB_NAME" psql -U "$DB_USER" -d "$DATABASE" -v ON_ERROR_STOP=1 -qAt >/dev/null 2>&1 <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$M14_ALICE';
+insert into public.room_song_reactions (room_id, track_id, user_id, reaction)
+values ('$m14_room', 'sample-tone-440', '$M14_ALICE', 'like');
+SQL
+then
+  fail "direct room reaction insert allowed"
+else
+  ok "direct room reaction insert denied"
+fi
+
 echo "Checking friendship RLS row visibility..."
 friendship_id="$(psql_query <<SQL
 select id::text from public.friendships
@@ -641,6 +717,10 @@ for internal in \
   "select public.begin_playlist_mutation('00000000-0000-0000-0000-000000000000'::uuid, 0);" \
   "select public.friendship_pair_key('$ALICE'::uuid, '$BOB'::uuid);" \
   "select public.realtime_topic_room_id('queue:$m5_room');" \
+  "select public.realtime_topic_room_id('chat:$m14_room');" \
+  "select public.prune_room_feed('$m14_room'::uuid);" \
+  "select public.record_room_activity('$m14_room'::uuid, 'queue_updated', '$M14_ALICE'::uuid, null);" \
+  "select public.room_track_is_reactable('$m14_room'::uuid, 'sample-tone-440');" \
   "select count(*) from public.rate_limit_events;" \
   "select count(*) from public.room_invites;"
 do
@@ -675,7 +755,8 @@ set request.jwt.claim.sub = '$ALICE';
 select public.is_room_topic_member('presence:room:$m5_room')
    and public.is_room_topic_member('playback:$m5_room')
    and public.is_room_topic_member('queue:$m5_room')
-   and public.is_room_topic_member('playlists:$m5_room');
+   and public.is_room_topic_member('playlists:$m5_room')
+   and public.is_room_topic_member('chat:$m5_room');
 SQL
 )"
 if [ "$alice_topic" = "t" ]; then ok "member is authorized for their room topics"; else fail "member topic auth (got '$alice_topic')"; fi
@@ -687,6 +768,14 @@ select public.is_room_topic_member('presence:room:$m5_room');
 SQL
 )"
 if [ "$carol_topic" = "f" ]; then ok "non-member is denied room topics"; else fail "non-member topic (got '$carol_topic')"; fi
+
+carol_chat_topic="$(psql_query <<SQL
+set role authenticated;
+set request.jwt.claim.sub = '$CAROL';
+select public.is_room_topic_member('chat:$m5_room');
+SQL
+)"
+if [ "$carol_chat_topic" = "f" ]; then ok "non-member is denied chat topics"; else fail "non-member chat topic (got '$carol_chat_topic')"; fi
 
 bad_topic="$(psql_query <<SQL
 set role authenticated;
@@ -717,6 +806,12 @@ select public.realtime_topic_room_id('playback:$m5_room')::text;
 SQL
 )"
 if [ "$parsed_topic" = "$m5_room" ]; then ok "room topics parse to the room id"; else fail "topic parse (got '$parsed_topic' want '$m5_room')"; fi
+
+parsed_chat_topic="$(psql_query <<SQL
+select public.realtime_topic_room_id('chat:$m5_room')::text;
+SQL
+)"
+if [ "$parsed_chat_topic" = "$m5_room" ]; then ok "chat topics parse to the room id"; else fail "chat topic parse (got '$parsed_chat_topic' want '$m5_room')"; fi
 
 if [ "$failures" -eq 0 ]; then
   echo "All playback, queue, social, and security DB tests passed."

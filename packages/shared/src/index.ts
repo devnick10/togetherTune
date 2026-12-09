@@ -1,10 +1,13 @@
 export {
   APP_NAME,
   INVITE_DEFAULT_TTL_HOURS,
+  MAX_CHAT_MESSAGE_LENGTH,
   MAX_PLAYLISTS_PER_ROOM,
   MAX_PLAYLIST_TRACKS,
   MAX_ROOM_MEMBERS,
   PLAYLIST_NAME_MAX_LENGTH,
+  ROOM_FEED_PAGE_SIZE,
+  ROOM_FEED_RETENTION,
 } from "./constants";
 export type { MusicTrack } from "./music/types";
 export {
@@ -31,8 +34,19 @@ export {
   sortPlaylistTracks,
 } from "./playlists/playlists";
 export type { Playlist, PlaylistSnapshot, PlaylistTrack } from "./playlists/playlists";
-export { FRIENDSHIP_STATUSES, MAX_HISTORY_LIMIT, NOTIFICATION_TYPES } from "./social/types";
-export type { FriendshipStatus, NotificationType } from "./social/types";
+export {
+  FRIENDSHIP_STATUSES,
+  MAX_HISTORY_LIMIT,
+  NOTIFICATION_TYPES,
+  ROOM_ACTIVITY_TYPES,
+  SONG_REACTIONS,
+} from "./social/types";
+export type {
+  FriendshipStatus,
+  NotificationType,
+  RoomActivityType,
+  SongReaction,
+} from "./social/types";
 export {
   displayNameSchema,
   inviteCodeSchema,

@@ -10,3 +10,7 @@ export const ROOM_NAME_MAX_LENGTH = 60;
 export const PLAYLIST_NAME_MAX_LENGTH = 60;
 export const MAX_PLAYLISTS_PER_ROOM = 20;
 export const MAX_PLAYLIST_TRACKS = 100;
+
+export const MAX_CHAT_MESSAGE_LENGTH = 500;
+export const ROOM_FEED_PAGE_SIZE = 30;
+export const ROOM_FEED_RETENTION = 200;

@@ -5,6 +5,7 @@ import { LeaveRoomButton } from "../components/rooms/LeaveRoomButton";
 import { MembersList } from "../components/rooms/MembersList";
 import { PlaybackBar } from "../components/playback/PlaybackBar";
 import { PlaylistPanel } from "../components/playback/PlaylistPanel";
+import { RoomSocialPanel } from "../components/social/RoomSocialPanel";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ErrorState } from "../components/ui/ErrorState";
 import { LoadingState } from "../components/ui/LoadingState";
@@ -88,6 +89,8 @@ export function RoomPage() {
       <PlaybackBar roomId={room.id} />
 
       <PlaylistPanel roomId={room.id} />
+
+      <RoomSocialPanel roomId={room.id} currentUserId={user?.id} />
 
       <MembersList members={members} currentUserId={user?.id} onlineUserIds={onlineUserIds} />
 

@@ -1207,6 +1207,34 @@ Acceptance criteria:
 - Reconnect and pagination do not lose or duplicate visible messages.
 - Chat is not required to add songs to playlists or the queue.
 
+**Outcome (2026-12-08):** Complete. Added migration
+`20261208020000_room_chat_social.sql` with a unified `room_feed_items` stream for
+messages and system activity, plus `room_song_reactions` with per-room, per-track,
+per-user like/dislike/replay feedback. Messages are trimmed, capped at 500
+characters, paginated newest-first (30 default, 50 max), rate-limited to 20 per
+minute, and pruned to the newest 200 items per room. Reactions are rate-limited to
+60 per minute; like and dislike are mutually exclusive while replay is independent.
+The migration adds `list_room_feed`, `send_room_message`,
+`list_room_reactable_tracks`, `list_room_song_reactions`, and
+`toggle_room_song_reaction` RPCs, with member-only RLS, no direct client writes, and
+a new authorized `chat:<room-id>` Realtime topic. Playback triggers record precise
+start/pause/resume/stop activity; queue triggers record generic `queue_updated`
+activity because the existing queue RPCs do not expose operation metadata. The room
+UI adds a single `RoomSocialPanel` for reactions, chat composition, paginated
+history, activity styling, load/error/live states, and reconnect recovery. Unit
+tests cover parsers, feed merging, activity descriptions, and panel interactions;
+database tests cover message validation/pagination/retention/rate limits, reaction
+toggle/mutual-exclusion/viewer flags, activity triggers, RLS visibility,
+direct-write denial, and topic authorization; Playwright covers two-session chat,
+reaction propagation, activity visibility, reload persistence, and mobile layout.
+Verification: `pnpm typecheck`, `pnpm lint`, `pnpm test` (44 shared + 147 web
+tests), `pnpm build`, `pnpm format:check`, `bash scripts/db-tests/run.sh`, and
+`pnpm e2e` (4 Playwright tests) all passed. One earlier E2E run hit the documented
+local Realtime cold start at the presence assertion; the final run passed. The
+migration was applied to the local Supabase database and recorded in
+`supabase_migrations.schema_migrations`; hosted application still requires explicit
+confirmation.
+
 ### Milestone 15 — Implement the selected free music provider
 
 **Goal:** Add full-track playback only if Milestone 11 identifies a provider whose

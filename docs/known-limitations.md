@@ -1,7 +1,37 @@
 # Known limitations and future improvements
 
-Recorded through Milestone 13 collaborative queue enhancements. Each item notes
+Recorded through Milestone 14 room chat, reactions, and activity. Each item notes
 the current behavior and a suggested follow-up.
+
+## Milestone 14 scope notes
+
+- **Chat and system activity share one feed.** `room_feed_items` stores both
+  message and activity rows so pagination, retention, and Realtime delivery use one
+  ordered stream. System activity is visually distinct but not a separate table.
+- **Queue activity is generic.** Queue triggers record `queue_updated` because the
+  existing queue RPCs do not expose operation metadata. Activity does not
+  distinguish append, reorder, remove, or play-next. Playback start, pause, resume,
+  and stop are recorded precisely.
+- **Chat is conversation, not music selection.** Chat does not add tracks or become
+  a substitute for playlists and the queue.
+- **Reactions are per room, track, and user.** Members can react to the currently
+  playing track or any track in the room queue or shared playlists. Like and dislike
+  are mutually exclusive; replay is independent. Reactions do not create
+  notifications or activity items.
+- **Feed retention is automatic and bounded.** Each room keeps only the newest 200
+  feed items. Messages are paginated 30 at a time (maximum 50) with an older-page
+  cursor. There is no message edit, delete, search, export, or permanent archive.
+- **Moderation is limited to validation, RLS, and rate limits.** Messages are
+  trimmed, capped at 500 characters, rate-limited to 20 per minute per user, and
+  readable only by room members. Reactions are rate-limited to 60 per minute.
+  There is no report, mute, block, profanity filter, or moderator removal flow.
+- **Activity actors are snapshotted by reference, not copied.** Deleted profiles
+  become “Someone” in the feed. Track titles resolve through the catalog join, so
+  an activity can lose its title if the track catalog entry changes.
+- **Realtime uses one `chat:<room-id>` channel.** The hook combines feed, reaction,
+  playback, queue, and playlist subscriptions because the channel helper does not
+  reference-count. Clients resync visible state after `SUBSCRIBED` and when the
+  relevant tables change.
 
 ## Milestone 13 scope notes
 
@@ -25,8 +55,8 @@ the current behavior and a suggested follow-up.
   keyboard and screen-reader path for reordering. Touch drag behavior depends on the
   browser and is not separately optimized in this milestone.
 - **Queue feedback is lightweight.** Queue rows show who added each track and the
-  header shows the last editor. The fuller activity feed, chat, and reactions remain
-  Milestone 14 work.
+  header shows the last editor. Milestone 14 adds the room activity feed, chat, and
+  reactions without changing the queue revision model.
 - **Provider, hosted deployment, and local Realtime cold-start gaps stay deferred.**
   Milestone 13 keeps sample-track playback and does not apply hosted migrations or
   change the local Realtime startup behavior.
@@ -88,9 +118,10 @@ the current behavior and a suggested follow-up.
 - **Fixed room, invite, and playlist limits.** Invite TTL defaults to 168 hours,
   outstanding invites are capped at 5 per room, rooms have at most 2 members, and
   each room is capped at 20 playlists with 100 tracks each. Playlist names are
-  limited to 60 characters and unique per room, case-insensitively. Rate-limit
-  windows are fixed sliding windows per action rather than a token-bucket or
-  leaky-bucket scheme.
+  limited to 60 characters and unique per room, case-insensitively. Chat messages
+  are capped at 500 characters, room feeds retain 200 items, and messages/reactions
+  use fixed per-user rate-limit windows. Rate-limit windows are fixed sliding
+  windows per action rather than a token-bucket or leaky-bucket scheme.
 
 ## Reliability and security trade-offs
 
@@ -120,6 +151,9 @@ the current behavior and a suggested follow-up.
   abuse of invalid attempts becomes a concern.
 - Add pagination or virtualized lists for rooms, notifications, listening history,
   and playlist tracks if the current caps become insufficient.
+- Add private-room moderation and safety controls: message deletion, reports,
+  blocking, audit history, and an operator removal path. Current chat safety is
+  limited to membership RLS, validation, and rate limits.
 - Introduce real streaming playback after legal review of the selected provider's
   terms, with official playback, attribution, session-safe metadata caching, and
   position reconciliation against the provider.

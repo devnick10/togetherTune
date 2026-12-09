@@ -233,15 +233,51 @@ test("two-user journey: room, presence, playback, queue, reconnect, mobile, isol
       pageB.getByText("No shared playlists yet. Create one to collect tracks with your friend."),
     ).toBeVisible({ timeout: 20_000 });
 
-    // Reconnection: reloading B restores room, playback, and queue state.
+    // Social: reactions and chat sync live, and room changes appear as activity.
+    const socialA = pageA.getByRole("region", { name: "Room chat & activity" });
+    const socialB = pageB.getByRole("region", { name: "Room chat & activity" });
+    await expect(socialA.getByText(/updated the shared queue\./).first()).toBeVisible();
+    await expect(socialA.getByText(/started playing/).first()).toBeVisible();
+
+    await socialA.getByLabel("React to track").selectOption(TRACK_ID.bright);
+    await socialB.getByLabel("React to track").selectOption(TRACK_ID.bright);
+    await socialA.getByRole("button", { name: `Like ${TRACK.bright}`, exact: true }).click();
+    await expect(
+      socialA.getByRole("button", { name: `Like ${TRACK.bright}`, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      socialB.getByRole("button", { name: `Like ${TRACK.bright}`, exact: true }),
+    ).toContainText("1", { timeout: 20_000 });
+
+    await socialB.getByRole("button", { name: `Like ${TRACK.bright}`, exact: true }).click();
+    await expect(
+      socialB.getByRole("button", { name: `Like ${TRACK.bright}`, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      socialA.getByRole("button", { name: `Like ${TRACK.bright}`, exact: true }),
+    ).toContainText("2", { timeout: 20_000 });
+
+    await socialA.getByLabel("Message").fill("Hello from Alice");
+    await socialA.getByRole("button", { name: "Send" }).click();
+    await expect(socialB.getByText("Hello from Alice")).toBeVisible({ timeout: 20_000 });
+    await socialB.getByLabel("Message").fill("Hi Alice");
+    await socialB.getByRole("button", { name: "Send" }).click();
+    await expect(socialA.getByText("Hi Alice")).toBeVisible({ timeout: 20_000 });
+
+    // Reconnection: reloading B restores room, playback, queue, chat, and reactions.
     await pageB.reload();
     await expect(pageB.getByRole("heading", { name: roomName })).toBeVisible();
     await expect(pageB.getByLabel("Switch track")).toHaveValue("sample-tone-220");
     await expect(pageB.getByText("2 tracks", { exact: true })).toBeVisible();
+    await expect(pageB.getByText("Hello from Alice")).toBeVisible({ timeout: 20_000 });
+    await expect(
+      pageB.getByRole("button", { name: `Like ${TRACK.bright}`, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
 
     // Mobile: the room fits a narrow viewport without horizontal scrolling.
     await pageA.setViewportSize({ width: 375, height: 812 });
     await expect(pageA.getByRole("navigation", { name: "Primary" })).toBeVisible();
+    await expect(socialA.getByLabel("Message")).toBeVisible();
     const overflow = await pageA.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
