@@ -2,11 +2,20 @@ import type { QueueSnapshot } from "@togethertune/shared";
 
 import type { QueueRawEntry, QueueRawSnapshot } from "./types";
 
+function optionalString(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
 export function parseQueueSnapshot(raw: unknown): QueueSnapshot | null {
   if (!raw || typeof raw !== "object") {
     return null;
   }
-  const snapshot = raw as { revision?: unknown; entries?: unknown };
+  const snapshot = raw as {
+    revision?: unknown;
+    entries?: unknown;
+    updated_by_name?: unknown;
+    updated_at?: unknown;
+  };
   if (
     typeof snapshot.revision !== "number" ||
     !Number.isInteger(snapshot.revision) ||
@@ -43,9 +52,15 @@ export function parseQueueSnapshot(raw: unknown): QueueSnapshot | null {
       id: entry.id,
       position: entry.position,
       trackId: entry.track_id,
-      addedBy: typeof entry.added_by === "string" ? entry.added_by : null,
+      addedBy: optionalString(entry.added_by),
+      addedByName: optionalString(entry.added_by_name),
       createdAt: entry.created_at,
     });
   }
-  return { revision: snapshot.revision, entries };
+  return {
+    revision: snapshot.revision,
+    entries,
+    updatedByName: optionalString(snapshot.updated_by_name),
+    updatedAt: optionalString(snapshot.updated_at),
+  };
 }

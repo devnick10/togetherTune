@@ -224,6 +224,8 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
         error={queue.error}
         isLive={queue.isLive}
         onEnqueue={queue.controls.enqueue}
+        onEnqueueNext={queue.controls.enqueueNext}
+        onPlayNow={controls.startTrack}
         onRemove={queue.controls.remove}
         onReorder={queue.controls.reorder}
         onResync={queue.controls.resync}

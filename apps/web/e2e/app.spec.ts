@@ -165,22 +165,34 @@ test("two-user journey: room, presence, playback, queue, reconnect, mobile, isol
       timeout: 20_000,
     });
 
-    // Queue: A enqueues two tracks, B sees them, reorders, and removes one.
-    await pageA
-      .getByRole("button", { name: new RegExp(`${escapeRegExp(TRACK.deep)}.*Add`) })
-      .click();
-    await pageA
-      .getByRole("button", { name: new RegExp(`${escapeRegExp(TRACK.middle)}.*Add`) })
-      .click();
+    // Queue: append, play next, reorder, play now, remove, and author feedback.
+    await pageA.getByRole("button", { name: `Add ${TRACK.bright} to queue` }).click();
+    await pageA.getByRole("button", { name: `Play ${TRACK.deep} next in queue` }).click();
     await expect(pageB.getByText("2 tracks", { exact: true })).toBeVisible({ timeout: 20_000 });
-
-    await pageB.getByRole("button", { name: `Move ${TRACK.middle} up` }).click();
-    await expect(pageA.locator("ol > li").first()).toContainText(TRACK.middle, {
+    await expect(pageB.locator("ol > li").first()).toContainText(TRACK.bright, {
       timeout: 20_000,
     });
+    await expect(pageB.locator("ol > li").nth(1)).toContainText(TRACK.deep);
+    await expect(pageB.getByText("Added by Alice").first()).toBeVisible({ timeout: 20_000 });
+
+    await pageA.getByRole("button", { name: `Add ${TRACK.middle} to queue` }).click();
+    await expect(pageB.getByText("3 tracks", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(pageB.getByText("Last change by Alice")).toBeVisible({ timeout: 20_000 });
+
+    await pageB.getByRole("button", { name: `Move ${TRACK.middle} up` }).click();
+    await expect(pageA.locator("ol > li").nth(1)).toContainText(TRACK.middle, {
+      timeout: 20_000,
+    });
+    await expect(pageA.getByText("Last change by Bob")).toBeVisible({ timeout: 20_000 });
+
+    await pageB.getByRole("button", { name: `Play ${TRACK.deep} now` }).click();
+    await expect(pageA.getByLabel("Switch track")).toHaveValue("sample-tone-220", {
+      timeout: 20_000,
+    });
+    await expect(pageB.getByLabel("Switch track")).toHaveValue("sample-tone-220");
 
     await pageB.getByRole("button", { name: `Remove ${TRACK.middle} from queue` }).click();
-    await expect(pageA.getByText("1 track", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(pageA.getByText("2 tracks", { exact: true })).toBeVisible({ timeout: 20_000 });
 
     await pageA.getByLabel("New playlist name").fill("Road trip");
     await pageA.getByRole("button", { name: "Create playlist" }).click();
@@ -224,8 +236,8 @@ test("two-user journey: room, presence, playback, queue, reconnect, mobile, isol
     // Reconnection: reloading B restores room, playback, and queue state.
     await pageB.reload();
     await expect(pageB.getByRole("heading", { name: roomName })).toBeVisible();
-    await expect(pageB.getByLabel("Switch track")).toHaveValue(TRACK_ID.bright);
-    await expect(pageB.getByText("1 track", { exact: true })).toBeVisible();
+    await expect(pageB.getByLabel("Switch track")).toHaveValue("sample-tone-220");
+    await expect(pageB.getByText("2 tracks", { exact: true })).toBeVisible();
 
     // Mobile: the room fits a narrow viewport without horizontal scrolling.
     await pageA.setViewportSize({ width: 375, height: 812 });

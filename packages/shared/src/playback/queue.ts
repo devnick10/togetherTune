@@ -3,12 +3,15 @@ export interface QueueEntry {
   position: number;
   trackId: string;
   addedBy: string | null;
+  addedByName: string | null;
   createdAt: string;
 }
 
 export interface QueueSnapshot {
   revision: number;
   entries: QueueEntry[];
+  updatedByName: string | null;
+  updatedAt: string | null;
 }
 
 export const MAX_QUEUE_ENTRIES = 50;
@@ -75,5 +78,25 @@ export function moveQueueEntry(
     return null;
   }
   next.splice(target, 0, moved);
+  return next;
+}
+
+export function moveQueueEntryTo(
+  entries: readonly QueueEntry[],
+  entryId: string,
+  targetId: string,
+): QueueEntry[] | null {
+  const ordered = sortQueueEntries(entries);
+  const sourceIndex = ordered.findIndex((entry) => entry.id === entryId);
+  const targetIndex = ordered.findIndex((entry) => entry.id === targetId);
+  if (sourceIndex === -1 || targetIndex === -1 || sourceIndex === targetIndex) {
+    return null;
+  }
+  const next = [...ordered];
+  const [moved] = next.splice(sourceIndex, 1);
+  if (!moved) {
+    return null;
+  }
+  next.splice(targetIndex, 0, moved);
   return next;
 }

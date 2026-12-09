@@ -44,6 +44,18 @@ export function enqueueTrack(
   });
 }
 
+export function enqueueTrackNext(
+  roomId: string,
+  expectedRevision: number,
+  trackId: string,
+): Promise<QueueSnapshot> {
+  return rpcJson("enqueue_track_next", {
+    p_room_id: roomId,
+    p_expected_revision: expectedRevision,
+    p_track_id: trackId,
+  });
+}
+
 export function removeQueueEntry(
   roomId: string,
   expectedRevision: number,

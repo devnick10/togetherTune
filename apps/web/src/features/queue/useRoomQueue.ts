@@ -3,19 +3,31 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getSupabaseClient } from "../../lib/supabase";
 import { acquireRealtimeChannel, releaseRealtimeChannel } from "../../lib/realtimeChannel";
-import { enqueueTrack, getRoomQueue, removeQueueEntry, reorderQueue } from "./api";
+import {
+  enqueueTrack,
+  enqueueTrackNext,
+  getRoomQueue,
+  removeQueueEntry,
+  reorderQueue,
+} from "./api";
 import { getQueueErrorMessage } from "./errors";
 
 type ChannelStatus = "SUBSCRIBED" | "CONNECTED" | "CLOSED" | "CHANNEL_ERROR" | "TIMED_OUT";
 
 export interface QueueControls {
   enqueue: (trackId: string) => void;
+  enqueueNext: (trackId: string) => void;
   remove: (entryId: string) => void;
   reorder: (orderedEntryIds: string[]) => void;
   resync: () => void;
 }
 
-const EMPTY_SNAPSHOT: QueueSnapshot = { revision: 0, entries: [] };
+const EMPTY_SNAPSHOT: QueueSnapshot = {
+  revision: 0,
+  entries: [],
+  updatedByName: null,
+  updatedAt: null,
+};
 
 export function useRoomQueue(roomId: string | undefined) {
   const [state, setState] = useState<QueueSnapshot | null>(null);
@@ -127,6 +139,8 @@ export function useRoomQueue(roomId: string | undefined) {
     () => ({
       enqueue: (trackId) =>
         sendMutation((revision) => enqueueTrack(roomId ?? "", revision, trackId)),
+      enqueueNext: (trackId) =>
+        sendMutation((revision) => enqueueTrackNext(roomId ?? "", revision, trackId)),
       remove: (entryId) =>
         sendMutation((revision) => removeQueueEntry(roomId ?? "", revision, entryId)),
       reorder: (orderedEntryIds) =>

@@ -29,6 +29,7 @@ declare
   v_full_room uuid;
   v_snap jsonb;
   v_tracks text[];
+  v_names text[];
   v_positions integer[];
   v_one_track text;
   v_one_pos integer;
@@ -58,6 +59,9 @@ begin
   end if;
   if jsonb_array_length(v_snap->'entries') <> 0 then
     raise exception 'TEST FAIL q2: baseline queue not empty';
+  end if;
+  if v_snap->>'updated_by_name' is not null or v_snap->>'updated_at' is not null then
+    raise exception 'TEST FAIL q2: baseline editor fields should be null';
   end if;
 
   -- q3: a non-member can neither read nor mutate the queue.
@@ -252,7 +256,82 @@ begin
     raise exception 'TEST FAIL q14: re-read after drain %', v_snap;
   end if;
 
-  -- q15: the queue cap is enforced server-side.
+  -- q16: play next falls back to the front when the playing track is not queued.
+  perform set_config('request.jwt.claim.sub', v_uid_a::text, true);
+  v_snap := public.enqueue_track(v_room, 7, 'sample-tone-440');
+  perform set_config('request.jwt.claim.sub', v_uid_b::text, true);
+  v_snap := public.enqueue_track_next(v_room, 8, 'sample-tone-220');
+  if (v_snap->>'revision')::bigint <> 9 then
+    raise exception 'TEST FAIL q16: revision %, want 9', v_snap->>'revision';
+  end if;
+  select array_agg(e->>'track_id' order by ord),
+         array_agg(e->>'added_by_name' order by ord),
+         array_agg((e->>'position')::integer order by ord)
+    into v_tracks, v_names, v_positions
+    from jsonb_array_elements(v_snap->'entries') with ordinality as t(e, ord);
+  if v_tracks <> array['sample-tone-220', 'sample-tone-440'] then
+    raise exception 'TEST FAIL q16: order %, want [220 440]', v_tracks;
+  end if;
+  if v_names <> array['bob', 'alice'] then
+    raise exception 'TEST FAIL q16: authors %, want [bob alice]', v_names;
+  end if;
+  if v_positions <> array[1, 2] then
+    raise exception 'TEST FAIL q16: positions %, want [1 2]', v_positions;
+  end if;
+  if v_snap->>'updated_by_name' <> 'bob' or v_snap->>'updated_at' is null then
+    raise exception 'TEST FAIL q16: editor fields %', v_snap;
+  end if;
+
+  -- q17: play next inserts immediately after the currently playing queue entry.
+  perform set_config('request.jwt.claim.sub', v_uid_a::text, true);
+  select * into v_pb
+    from public.update_room_playback(v_room, 1, 'playing', 'sample-tone-440', 0, false);
+  if v_pb.track_id <> 'sample-tone-440' or v_pb.revision <> 2 then
+    raise exception 'TEST FAIL q17a: playback setup %, want 440 rev 2', v_pb;
+  end if;
+  v_snap := public.enqueue_track_next(v_room, 9, 'sample-tone-660');
+  if (v_snap->>'revision')::bigint <> 10 then
+    raise exception 'TEST FAIL q17: revision %, want 10', v_snap->>'revision';
+  end if;
+  select array_agg(e->>'track_id' order by ord),
+         array_agg(e->>'added_by_name' order by ord),
+         array_agg((e->>'position')::integer order by ord)
+    into v_tracks, v_names, v_positions
+    from jsonb_array_elements(v_snap->'entries') with ordinality as t(e, ord);
+  if v_tracks <> array['sample-tone-220', 'sample-tone-440', 'sample-tone-660'] then
+    raise exception 'TEST FAIL q17: order %, want [220 440 660]', v_tracks;
+  end if;
+  if v_names <> array['bob', 'alice', 'alice'] then
+    raise exception 'TEST FAIL q17: authors %, want [bob alice alice]', v_names;
+  end if;
+  if v_positions <> array[1, 2, 3] then
+    raise exception 'TEST FAIL q17: positions %, want [1 2 3]', v_positions;
+  end if;
+  if v_snap->>'updated_by_name' <> 'alice' then
+    raise exception 'TEST FAIL q17: editor %, want alice', v_snap->>'updated_by_name';
+  end if;
+
+  -- q18: play next rejects stale revisions, invalid tracks, and null tracks.
+  begin
+    perform public.enqueue_track_next(v_room, 9, 'sample-tone-220');
+    raise exception 'TEST FAIL q18a: stale play next accepted';
+  exception when others then
+    if sqlerrm not like '%queue_revision_conflict%' then raise; end if;
+  end;
+  begin
+    perform public.enqueue_track_next(v_room, 10, 'bogus-track');
+    raise exception 'TEST FAIL q18b: bogus play next accepted';
+  exception when others then
+    if sqlerrm not like '%invalid_track%' then raise; end if;
+  end;
+  begin
+    perform public.enqueue_track_next(v_room, 10, null);
+    raise exception 'TEST FAIL q18c: null play next accepted';
+  exception when others then
+    if sqlerrm not like '%invalid_track%' then raise; end if;
+  end;
+
+  -- q19: the queue cap also applies to play next.
   select id into v_full_room from public.create_room('M6 Full Room');
   for i in 1 .. 50 loop
     insert into public.shared_tracks (room_id, track_id, added_by, position)
@@ -260,7 +339,13 @@ begin
   end loop;
   begin
     perform public.enqueue_track(v_full_room, 0, 'sample-tone-220');
-    raise exception 'TEST FAIL q15: full queue accepted another track';
+    raise exception 'TEST FAIL q19a: full queue accepted another track';
+  exception when others then
+    if sqlerrm not like '%queue_full%' then raise; end if;
+  end;
+  begin
+    perform public.enqueue_track_next(v_full_room, 0, 'sample-tone-220');
+    raise exception 'TEST FAIL q19b: full queue accepted play next';
   exception when others then
     if sqlerrm not like '%queue_full%' then raise; end if;
   end;

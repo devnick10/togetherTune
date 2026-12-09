@@ -18,6 +18,7 @@ export type { SampleTrack } from "./playback/sample-tracks";
 export {
   MAX_QUEUE_ENTRIES,
   moveQueueEntry,
+  moveQueueEntryTo,
   nextQueueEntry,
   orderedEntryIds,
   sortQueueEntries,

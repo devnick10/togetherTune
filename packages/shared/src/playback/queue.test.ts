@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_QUEUE_ENTRIES,
   moveQueueEntry,
+  moveQueueEntryTo,
   nextQueueEntry,
   orderedEntryIds,
   sortQueueEntries,
@@ -14,6 +15,7 @@ const entry = (overrides: Partial<QueueEntry>): QueueEntry => ({
   position: 1,
   trackId: "sample-tone-440",
   addedBy: null,
+  addedByName: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   ...overrides,
 });
@@ -96,6 +98,28 @@ describe("moveQueueEntry", () => {
 
   it("returns null for an unknown id", () => {
     expect(moveQueueEntry(entries, "nope", 1)).toBeNull();
+  });
+});
+
+describe("moveQueueEntryTo", () => {
+  const entries = [
+    entry({ id: "a", position: 1 }),
+    entry({ id: "b", position: 2 }),
+    entry({ id: "c", position: 3 }),
+  ];
+
+  it("moves an entry to the target's position", () => {
+    expect(moveQueueEntryTo(entries, "a", "c")?.map((e) => e.id)).toEqual(["b", "c", "a"]);
+    expect(moveQueueEntryTo(entries, "c", "a")?.map((e) => e.id)).toEqual(["c", "a", "b"]);
+  });
+
+  it("returns null when the source and target are the same", () => {
+    expect(moveQueueEntryTo(entries, "b", "b")).toBeNull();
+  });
+
+  it("returns null for an unknown source or target", () => {
+    expect(moveQueueEntryTo(entries, "nope", "a")).toBeNull();
+    expect(moveQueueEntryTo(entries, "a", "nope")).toBeNull();
   });
 });
 

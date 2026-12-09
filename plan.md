@@ -1113,6 +1113,16 @@ hosted application still requires explicit confirmation.
 
 **Goal:** Make queue management natural for two people sharing one listening session.
 
+**Scope guardrails:** This milestone changes the current-session queue only. Do not
+integrate a real music provider, apply hosted migrations, merge playlists with the
+queue, add personal playlists, add the chat/activity feed from Milestone 14, add an
+offline mutation queue, or try to fix local Realtime cold starts. Play now uses the
+existing authoritative playback RPC and playback revision; queue mutations keep
+their separate queue revision. Play next inserts after the first queue entry that
+matches the authoritative playing track, and at the front when nothing is playing
+or the playing track is not in the queue. Keep the existing up/down controls as the
+keyboard-accessible reorder alternative when adding pointer drag-and-drop.
+
 Tasks:
 
 1. Keep the current-session queue separate from saved shared playlists.
@@ -1139,6 +1149,26 @@ Acceptance criteria:
 - Concurrent operations cannot silently corrupt queue order.
 - Reconnecting clients recover the latest queue and playback state.
 - Drag-and-drop has a keyboard-accessible alternative.
+
+**Outcome (2026-12-08):** Complete. Added migration
+`20261208010000_queue_play_next.sql` with `enqueue_track_next`, which inserts after
+the first queue entry matching the authoritative playback track and falls back to
+the front when nothing is playing or the playing track is not queued. The queue
+snapshot now includes added-by names and the last editor, and the UI shows both.
+Queue rows support Play now through the existing authoritative playback RPC, native
+drag-and-drop reordering, the existing up/down buttons as the keyboard alternative,
+and removal. Queue mutations keep the queue revision and per-room advisory lock;
+Play now keeps the separate playback revision. Shared `moveQueueEntryTo` is covered
+by unit tests, QueuePanel covers author feedback, play next/now, button reorder, and
+drag-and-drop, database tests cover play-next fallback/insertion/stale/invalid/cap
+behavior, and Playwright covers append, play next, reorder, Play now, removal,
+author/editor feedback, reconnect, and mobile layout. Verification:
+`pnpm typecheck`, `pnpm lint`, `pnpm test` (43 shared + 136 web tests), `pnpm build`,
+`pnpm format:check`, `bash scripts/db-tests/run.sh`, and `pnpm e2e` (4 Playwright
+tests) all passed. The first E2E run hit the documented local Realtime cold start at
+the presence assertion; an immediate rerun passed. The migration was applied to the
+local Supabase database and recorded in `supabase_migrations.schema_migrations`;
+hosted application still requires explicit confirmation.
 
 ### Milestone 14 — Room chat, song feedback, and activity updates
 

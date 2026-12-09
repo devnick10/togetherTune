@@ -1,7 +1,35 @@
 # Known limitations and future improvements
 
-Recorded through Milestone 12 shared playlists. Each item notes the current
-behavior and a suggested follow-up.
+Recorded through Milestone 13 collaborative queue enhancements. Each item notes
+the current behavior and a suggested follow-up.
+
+## Milestone 13 scope notes
+
+- **The queue remains separate from shared playlists.** Playlists are saved
+  collections; the queue is the ordered intent for the current listening session.
+  Milestone 13 does not merge the two or add personal/private queues.
+- **Play now is not a queue mutation.** It changes the authoritative room playback
+  row through the existing playback RPC and revision. Queue edits remain guarded by
+  the queue revision, so a stale queue change cannot overwrite playback choices and
+  vice versa.
+- **End-of-track and removal behavior is unchanged.** A natural track end starts the
+  next queue entry after the current track, wrapping to the first entry; an empty
+  queue pauses at the end. Removing the playing entry does not stop playback, and
+  the next natural end advances from the authoritative current track. Unavailable
+  tracks are rejected by the queue/playback RPCs and do not mutate state.
+- **Play next has a defined fallback.** It inserts after the first queue entry
+  matching the authoritative playing track. When nothing is playing or the playing
+  track is not queued, it inserts at the front because that entry will play next.
+- **Drag-and-drop uses native browser events, with buttons as the accessible
+  alternative.** Pointer dragging is a convenience; the up/down buttons remain the
+  keyboard and screen-reader path for reordering. Touch drag behavior depends on the
+  browser and is not separately optimized in this milestone.
+- **Queue feedback is lightweight.** Queue rows show who added each track and the
+  header shows the last editor. The fuller activity feed, chat, and reactions remain
+  Milestone 14 work.
+- **Provider, hosted deployment, and local Realtime cold-start gaps stay deferred.**
+  Milestone 13 keeps sample-track playback and does not apply hosted migrations or
+  change the local Realtime startup behavior.
 
 ## Verification gaps
 
