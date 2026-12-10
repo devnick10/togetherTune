@@ -15,23 +15,28 @@ current behavior and a suggested follow-up.
   `NULL`. Audius titles, artists, durations, artwork, signed stream URLs, and audio
   are not persisted. Sample tracks keep their existing metadata snapshots.
 - **Audius metadata and stream URLs are session-cached in memory only.** Metadata
-  is cached for 30 minutes and signed stream URLs for 5 minutes or the signature
-  window, whichever applies. A page reload drops both caches.
-- **Audius stream recovery is automatic but bounded.** Expired or near-expiry
-  signed URLs are refreshed before use, and load/play failures retry the stream
-  once per track load. Autoplay rejection is reported without a retry, and the user
-  must press play again. Repeated provider failures surface an actionable error
-  instead of retrying indefinitely.
+  is cached for 30 minutes. Signed stream URLs are treated as 5-minute client cache
+  entries, although Audius content nodes currently accept `cidstream` signatures
+  for up to 48 hours. A page reload drops both caches.
+- **Audius stream recovery is automatic but bounded.** Client-expired or
+  near-expiry signed URLs are refreshed before use, and load/play failures retry the
+  stream once per track load. Autoplay rejection is reported without a retry, and
+  the user must press play again. Repeated provider failures surface an actionable
+  error instead of retrying indefinitely.
 - **Non-seekable Audius streams disable seeking rather than failing.** If the media
   element reports no seekable ranges, seek requests are ignored. Range support
   varies by Audius content node and needs measurement with real tracks. Playback
   continues when a refresh produces a non-seekable stream.
 - **Audius UI resolution falls back before metadata loads.** DB rows and reactable
   tracks can show `"Audius track"` until the client resolves metadata into its
-  in-memory session cache.
-- **Two-browser Audius playback is not yet validated.** Playwright still exercises
-  sample-audio synchronization. Autoplay, drift, seek, reconnect, and provider
-  failure behavior with two real Audius listeners remain Milestone 16 work.
+  in-memory session cache. Attribution and `via Audius` source links appear only
+  once metadata, including `sourceUrl`, is available; Sample tracks never show
+  source links.
+- **Two-browser Audius playback is validated only in headless browsers.** Gated
+  Playwright tests load a real Audius track in two independent sessions and verify
+  track convergence, play/pause, seek propagation, and reload restore. Audibility on
+  separate output devices, autoplay behavior on user gestures, drift under network
+  latency, and end-of-track behavior remain Milestone 16 work.
 
 ## Milestone 14 scope notes
 
@@ -93,13 +98,15 @@ current behavior and a suggested follow-up.
 
 ## Verification gaps
 
-- **Real-provider playback is implemented but not fully verified.**
-  Milestone 15.2 added the Audius search, resolution, stream, and playback path, but
-  automated end-to-end tests still use bundled sample tracks. Two-browser Audius
-  playback, autoplay after remote commands, provider seeking, drift correction,
-  and end-of-track behavior remain Milestone 16 work. Expired-URL refresh,
+- **Real-provider playback is validated only in gated headless tests.**
+  Milestone 15.2 added the Audius search, resolution, stream, and playback path. The
+  default suite still uses bundled sample tracks; `AUDIUS_LIVE_E2E=1` and
+  `AUDIUS_EXPIRY_E2E=1` exercise real two-browser Audius playback and client-TTL URL
+  refresh. Audibility, autoplay on user gestures, drift correction, and end-of-track
+  behavior remain Milestone 16 work. Server-signature expiry is not tested end to
+  end because current content nodes accept signatures for 48 hours; refresh,
   retry-once recovery, stale-request races, and paused-intent preservation are
-  covered by mocked unit tests only.
+  covered by unit tests.
 - **Hosted Realtime is not yet verified end to end.** Private channel policies are
   installed by the Realtime migrations and pass the local Playwright suite, but
   enforcement on a hosted project also requires two dashboard settings (disable
@@ -139,8 +146,10 @@ current behavior and a suggested follow-up.
   review.
 - **Audius stream behavior varies by content node.** The POC observed
   `206 Partial Content`, `audio/mpeg`, and `accept-ranges: bytes` on one track, but a
-  separate earlier test returned `200` and ignored Range. Seeking and drift behavior
-  must be measured per stream in Milestone 16.
+  separate earlier test returned `200` and ignored Range. Content nodes currently
+  accept `cidstream` signatures for up to 48 hours, so the client's 5-minute TTL is a
+  conservative refresh policy rather than a server-enforced expiry. Seeking and
+  drift behavior must be measured per stream in Milestone 16.
 - **Rooms are two-person.** `create_room` defaults `max_members` to 2; larger rooms
   would require a product and RLS review.
 - **Presence is advisory.** Online status is derived from Realtime presence and is

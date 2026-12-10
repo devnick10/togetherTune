@@ -6,6 +6,7 @@ import { useMusicTracks } from "../../features/music/useMusicTracks";
 import { estimatedPosition } from "../../features/playback/state";
 import { useRoomPlayback } from "../../features/playback/useRoomPlayback";
 import { useRoomQueue } from "../../features/queue/useRoomQueue";
+import { TrackSourceLink } from "../music/TrackSourceLink";
 import { QueuePanel } from "./QueuePanel";
 
 const BROWSE_TRACKS = getDefaultMusicProvider().browse();
@@ -124,9 +125,17 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
         ) : (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="truncate text-sm font-medium text-zinc-100">
-                {track?.title ?? "Unknown track"}
-              </p>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-zinc-100">
+                  {track?.title ?? "Unknown track"}
+                </p>
+                {track?.artist || track?.sourceUrl ? (
+                  <p className="flex flex-wrap items-center gap-1.5 truncate text-[11px] text-zinc-500">
+                    {track.artist ? <span className="truncate">{track.artist}</span> : null}
+                    <TrackSourceLink track={track} />
+                  </p>
+                ) : null}
+              </div>
               <span
                 className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                   isPlaying ? "bg-emerald-500/15 text-emerald-300" : "bg-zinc-800 text-zinc-400"

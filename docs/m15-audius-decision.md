@@ -381,3 +381,22 @@ from the planning sketch:
 - Verification: typecheck, lint, unit tests (44 shared + 178 web), build,
   formatting, and Playwright 4/4 on rerun after the local Realtime cold-start flake.
   Two-browser Audius validation and legal/product review remain open.
+
+## 13) Implemented M15.4 status (2026-12-10)
+
+- Live two-browser Playwright validation passed in headless Chromium: both sessions
+  loaded the same Audius track, play/pause and seek propagated, and a reload
+  restored the track and playing state.
+- Audius content nodes accept `cidstream` signatures for up to 48 hours
+  (`go-openaudio` `serve_blob.go`), not the assumed 5 minutes. The client keeps a
+  conservative 5-minute stream TTL; the live refresh test now waits past that TTL and
+  verifies a new signed URL is requested instead of asserting server rejection.
+- Added reusable `TrackSourceLink` attribution with safe external-link attributes
+  across playback, shared queue, playlists, room reactions, Audius search, and
+  recent listening. Links are omitted for Sample tracks and missing/unsafe source
+  URLs.
+- Verification: typecheck, lint, 44 shared + 181 web tests, build, format, default
+  Playwright 4/4, live two-browser 1/1, and live client-TTL refresh 1/1. No hosted
+  Supabase changes or production deployment were made.
+- Still open: legal/product clearance before any production synchronized-listening
+  claim.

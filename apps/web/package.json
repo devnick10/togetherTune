@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
+    "e2e:audius": "AUDIUS_LIVE_E2E=1 playwright test e2e/audius-live.spec.ts --grep 'two browser sessions'",
+    "e2e:audius:expiry": "AUDIUS_EXPIRY_E2E=1 playwright test e2e/audius-live.spec.ts --grep 'five-minute client TTL'",
     "e2e:install": "playwright install chromium"
   },
   "dependencies": {

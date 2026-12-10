@@ -2,6 +2,7 @@ import type { MusicTrack } from "@togethertune/shared";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { getSearchableMusicProviders } from "../../features/music/registry";
+import { TrackSourceLink } from "./TrackSourceLink";
 
 type AudiusSearchProps = {
   onPick: (track: MusicTrack) => void;
@@ -101,6 +102,7 @@ export function AudiusSearch({
                 <p className="truncate text-sm text-zinc-100">{track.title}</p>
                 <p className="truncate text-[11px] text-zinc-500">
                   {track.artist ?? "Audius artist"}
+                  <TrackSourceLink track={track} prefix=" · " />
                 </p>
               </div>
               <button

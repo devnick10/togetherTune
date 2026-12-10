@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
+import { TrackSourceLink } from "../components/music/TrackSourceLink";
 import { RoomCard } from "../components/rooms/RoomCard";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ErrorState } from "../components/ui/ErrorState";
@@ -119,26 +120,31 @@ export function HomePage() {
 
         {recentListening.isSuccess && recentListening.entries.length > 0 ? (
           <ul className="flex flex-col gap-2">
-            {recentListening.entries.slice(0, 6).map((entry) => (
-              <li
-                key={entry.id}
-                className="flex items-center justify-between gap-3 rounded-md border border-zinc-800 bg-zinc-900/60 px-3 py-2"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-sm text-zinc-100">
-                    {recentTracks[entry.trackId]?.title ?? entry.trackTitle ?? "Audius track"}
+            {recentListening.entries.slice(0, 6).map((entry) => {
+              const track = recentTracks[entry.trackId];
+              return (
+                <li
+                  key={entry.id}
+                  className="flex items-center justify-between gap-3 rounded-md border border-zinc-800 bg-zinc-900/60 px-3 py-2"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm text-zinc-100">
+                      {track?.title ?? entry.trackTitle ?? "Audius track"}
+                    </span>
+                    <span className="block truncate text-xs text-zinc-500">
+                      {track?.artist ? `${track.artist} · ` : ""}
+                      {formatRelativeTime(entry.startedAt)}
+                      <TrackSourceLink track={track} prefix=" · " />
+                    </span>
                   </span>
-                  <span className="block text-xs text-zinc-500">
-                    {formatRelativeTime(entry.startedAt)}
-                  </span>
-                </span>
-                {entry.endedAt === null ? (
-                  <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">
-                    Listening now
-                  </span>
-                ) : null}
-              </li>
-            ))}
+                  {entry.endedAt === null ? (
+                    <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                      Listening now
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         ) : null}
       </section>

@@ -6,6 +6,7 @@ import { useMusicTracks } from "../../features/music/useMusicTracks";
 import { formatRelativeTime } from "../../features/social/state";
 import { useRoomSocial } from "../../features/roomSocial/useRoomSocial";
 import { activityDescription, roomFeedActorName } from "../../features/roomSocial/state";
+import { TrackSourceLink } from "../music/TrackSourceLink";
 import { Button } from "../ui/Button";
 
 const REACTION_LABELS: Record<SongReaction, string> = {
@@ -43,10 +44,9 @@ export function RoomSocialPanel({ roomId, currentUserId }: RoomSocialPanelProps)
 
   const selectedTrack =
     tracks.find((track) => track.trackId === selectedTrackId) ?? tracks[0] ?? null;
-  const selectedTitle =
-    (selectedTrack ? resolvedTracks[selectedTrack.trackId]?.title : null) ??
-    selectedTrack?.title ??
-    "Audius track";
+  const selectedResolved = selectedTrack ? resolvedTracks[selectedTrack.trackId] : null;
+  const selectedTitle = selectedResolved?.title ?? selectedTrack?.title ?? "Audius track";
+  const selectedArtist = selectedResolved?.artist ?? selectedTrack?.artist ?? null;
   const chronologicalFeed = useMemo(() => [...feed].reverse(), [feed]);
   const trimmedMessage = message.trim();
 
@@ -178,7 +178,11 @@ export function RoomSocialPanel({ roomId, currentUserId }: RoomSocialPanelProps)
                 );
               })}
             </div>
-            <p className="text-[11px] text-zinc-500">{selectedTrack.sources.join(" · ")}</p>
+            <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+              {selectedArtist ? <span>{selectedArtist}</span> : null}
+              <span>{selectedTrack.sources.join(" · ")}</span>
+              <TrackSourceLink track={selectedResolved} />
+            </p>
           </div>
         ) : (
           <p className="text-xs text-zinc-400">

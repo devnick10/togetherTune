@@ -1304,7 +1304,7 @@ local Realtime presence cold-start flake. Remaining M15 work: two-browser Audius
 playback validation, attribution polish, and legal/product review before any
 production synchronized-listening claim.
 
-**Plan (2026-12-10, M15.4 not started):** Validate the committed M15.2-M15.3
+**Plan (2026-12-10, M15.4 completed):** Validate the committed M15.2-M15.3
 foundation with real browsers and finish user-facing attribution. Do not add more
 retry architecture unless real testing exposes a concrete defect.
 
@@ -1321,17 +1321,20 @@ Workstream A — real two-browser Audius playback:
   events do not overwrite newer state; reconnect restores track, queue, and
   position; provider limitations are documented.
 
-Workstream B — genuine expired-stream recovery:
+Workstream B — client-TTL stream refresh:
 
 - Capture a real signed stream resolution without logging or persisting the full
-  URL, wait for the approximately 5-minute signature window, then trigger playback
-  after expiry.
-- Verify the adapter fetches a fresh URL before or after the media failure, retries
-  at most once, starts from the intended position, and still preserves pause intent.
+  URL, wait past the client's 5-minute TTL, then trigger playback.
+- Verify the adapter fetches a fresh signed URL before reusing the stream, starts
+  from the intended position, and still preserves pause intent.
 - If refresh cannot recover, verify the user sees an actionable error rather than a
   silent failure or retry loop.
-- Acceptance: an actually expired URL is recovered using a new signed URL; the stale
-  URL is never reused after expiry; the retry-once boundary is observed.
+- Finding (2026-12-10): Audius content nodes accept `cidstream` signatures for up to
+  48 hours (`go-openaudio` `serve_blob.go`), so a 5-minute server-side expiry cannot
+  be reproduced. The client's 5-minute TTL is a conservative refresh policy.
+- Acceptance: playback after the client TTL uses a new signed URL; the stale URL is
+  not reused once the client TTL passes; the retry-once boundary remains covered by
+  unit tests.
 
 Workstream C — attribution and source-link polish:
 
@@ -1353,6 +1356,20 @@ Out of scope: new retry/refresh mechanisms beyond fixing defects proven by M15.4
 testing, durable Audius metadata, and any claim that technical validation equals
 legal clearance. M15.4 passing does not make Audius production-ready for
 synchronized listening.
+
+**Outcome (2026-12-10, M15.4):** Live two-browser headless validation passed:
+both independent sessions loaded the same Audius track, play/pause and seek
+propagated, and reload restored track and playing state. The expiry workstream
+found that Audius content nodes accept `cidstream` signatures for up to 48 hours
+(`go-openaudio` `serve_blob.go`), so the client keeps a conservative 5-minute TTL;
+the gated live test now waits past that TTL and verifies a new signed URL is
+fetched and used. Added reusable `TrackSourceLink` attribution with safe
+external-link attributes across playback, shared queue, playlists, room reactions,
+Audius search, and recent listening; Sample presentation is unchanged.
+Verification: typecheck, lint, 44 shared + 181 web tests, build, format, default
+Playwright 4/4, live two-browser 1/1, and live client-TTL refresh 1/1 passed (the
+refresh test took 5.2 minutes). No hosted Supabase changes or production
+deployment were made; Audius remains conditional pending legal/product review.
 
 ### Milestone 16 — Real-provider synchronization and two-user reliability
 

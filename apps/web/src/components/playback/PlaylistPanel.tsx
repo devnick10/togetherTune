@@ -13,6 +13,7 @@ import { getDefaultMusicProvider } from "../../features/music/registry";
 import { useMusicTracks } from "../../features/music/useMusicTracks";
 import { useRoomPlaylists } from "../../features/playlists/useRoomPlaylists";
 import { AudiusSearch } from "../music/AudiusSearch";
+import { TrackSourceLink } from "../music/TrackSourceLink";
 import { Button } from "../ui/Button";
 import { TextField } from "../ui/TextField";
 
@@ -380,6 +381,7 @@ export function PlaylistPanel({ roomId }: PlaylistPanelProps) {
                               : track.addedByName
                                 ? `Added by ${track.addedByName}`
                                 : "Added by a former member"}
+                            <TrackSourceLink track={resolved} prefix=" · " />
                           </p>
                         </div>
                         <div className="flex shrink-0 items-center gap-1">

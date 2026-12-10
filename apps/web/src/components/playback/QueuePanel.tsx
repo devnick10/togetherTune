@@ -10,6 +10,7 @@ import { useState, type DragEvent } from "react";
 import { getDefaultMusicProvider } from "../../features/music/registry";
 import { useMusicTracks } from "../../features/music/useMusicTracks";
 import { AudiusSearch } from "../music/AudiusSearch";
+import { TrackSourceLink } from "../music/TrackSourceLink";
 
 const BROWSE_TRACKS = getDefaultMusicProvider().browse();
 
@@ -178,7 +179,9 @@ export function QueuePanel({
                   <span className="min-w-0 flex-1 basis-40">
                     <span className="block truncate text-sm text-zinc-100">{title}</span>
                     <span className="block truncate text-[11px] text-zinc-500">
+                      {track?.artist ? `${track.artist} · ` : ""}
                       {entry.addedByName ? `Added by ${entry.addedByName}` : "Added by unknown"}
+                      <TrackSourceLink track={track} prefix=" · " />
                     </span>
                   </span>
                   <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
