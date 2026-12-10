@@ -1,7 +1,37 @@
 # Known limitations and future improvements
 
-Recorded through Milestone 14 room chat, reactions, and activity. Each item notes
-the current behavior and a suggested follow-up.
+Recorded through Milestone 15 Audius technical integration. Each item notes the
+current behavior and a suggested follow-up.
+
+## Milestone 15 scope notes
+
+- **Audius is technically integrated but not production-cleared.** Search, track
+  resolution, just-in-time stream URLs, and `HTMLAudioElement` playback are wired
+  behind the provider interfaces. Sample Audio remains the default fallback. Legal
+  and product review is still required before claiming free synchronized full-track
+  listening is production-ready.
+- **Audius persistence is reference-only.** The database stores provider and
+  provider-prefixed catalog key (`audius:<track-id>`) with all display metadata
+  `NULL`. Audius titles, artists, durations, artwork, signed stream URLs, and audio
+  are not persisted. Sample tracks keep their existing metadata snapshots.
+- **Audius metadata and stream URLs are session-cached in memory only.** Metadata
+  is cached for 30 minutes and signed stream URLs for 5 minutes or the signature
+  window, whichever applies. A page reload drops both caches.
+- **Audius stream recovery is automatic but bounded.** Expired or near-expiry
+  signed URLs are refreshed before use, and load/play failures retry the stream
+  once per track load. Autoplay rejection is reported without a retry, and the user
+  must press play again. Repeated provider failures surface an actionable error
+  instead of retrying indefinitely.
+- **Non-seekable Audius streams disable seeking rather than failing.** If the media
+  element reports no seekable ranges, seek requests are ignored. Range support
+  varies by Audius content node and needs measurement with real tracks. Playback
+  continues when a refresh produces a non-seekable stream.
+- **Audius UI resolution falls back before metadata loads.** DB rows and reactable
+  tracks can show `"Audius track"` until the client resolves metadata into its
+  in-memory session cache.
+- **Two-browser Audius playback is not yet validated.** Playwright still exercises
+  sample-audio synchronization. Autoplay, drift, seek, reconnect, and provider
+  failure behavior with two real Audius listeners remain Milestone 16 work.
 
 ## Milestone 14 scope notes
 
@@ -63,11 +93,13 @@ the current behavior and a suggested follow-up.
 
 ## Verification gaps
 
-- **Real-provider playback and synchronization are not implemented or verified.**
-  Milestone 11 conditionally selected Audius after a read-only API POC, but the app
-  still plays only bundled sample tracks. Two-browser provider playback, autoplay
-  after remote commands, seeking, drift correction, and end-of-track behavior remain
-  Milestone 16 work.
+- **Real-provider playback is implemented but not fully verified.**
+  Milestone 15.2 added the Audius search, resolution, stream, and playback path, but
+  automated end-to-end tests still use bundled sample tracks. Two-browser Audius
+  playback, autoplay after remote commands, provider seeking, drift correction,
+  and end-of-track behavior remain Milestone 16 work. Expired-URL refresh,
+  retry-once recovery, stale-request races, and paused-intent preservation are
+  covered by mocked unit tests only.
 - **Hosted Realtime is not yet verified end to end.** Private channel policies are
   installed by the Realtime migrations and pass the local Playwright suite, but
   enforcement on a hosted project also requires two dashboard settings (disable
@@ -88,25 +120,23 @@ the current behavior and a suggested follow-up.
 
 ## Product scope
 
-- **Mock catalog only in the product.** Playback and shared playlists use bundled
-  sample tracks through a provider-neutral `MusicProvider` registry; only the
-  sample provider is registered. Milestone 11 conditionally selected Audius for
-  the future full-track integration, but no streaming provider or provider rights
-  management is wired into the app yet. Playlist adds are validated against the
-  registered provider, so the same provider boundary can later serve real tracks.
+- **Sample remains the default catalog; Audius is an opt-in search path.** Playback
+  and shared playlists still use bundled sample tracks for deterministic defaults
+  and tests. The registry also includes Audius, and the queue/playlist panels expose
+  Audius search. Audius playlists and queue entries persist stable IDs only, so
+  playlist adds are validated against the registered provider before the database
+  stores a reference.
 - **Provider rights and synchronization need legal review.** Audius's OML grants
   music-player streaming/public-performance rights and its API does not ban the
   intended use, but neither Audius nor the Jamendo fallback explicitly names
   synchronized listening. The app plans to coordinate two independent official
   streams, not proxy or rebroadcast one stream. This interpretation needs legal
   confirmation before production.
-- **Provider metadata caching is constrained.** Audius limits API caching to the
-  session, and Jamendo prohibits offline caching. Milestone 12 stores a
-  provider-neutral snapshot (`title`, `artist`, `duration_ms`, `artwork_url`) next
-  to the stable provider/catalog key. That is acceptable for bundled sample tracks
-  but may exceed real-provider caching terms. Before Milestone 15, either persist
-  only stable IDs or confirm that the selected provider permits durable metadata
-  caching.
+- **Provider metadata caching is constrained.** Milestone 15.2 resolves the
+  Audius concern by persisting only stable IDs and keeping Audius metadata in a
+  session memory cache. Sample tracks still persist provider-neutral metadata
+  snapshots. Any future durable Audius metadata cache would require a fresh terms
+  review.
 - **Audius stream behavior varies by content node.** The POC observed
   `206 Partial Content`, `audio/mpeg`, and `accept-ranges: bytes` on one track, but a
   separate earlier test returned `200` and ignored Range. Seeking and drift behavior

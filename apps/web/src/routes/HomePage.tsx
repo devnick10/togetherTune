@@ -4,6 +4,7 @@ import { RoomCard } from "../components/rooms/RoomCard";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ErrorState } from "../components/ui/ErrorState";
 import { LoadingState } from "../components/ui/LoadingState";
+import { useMusicTracks } from "../features/music/useMusicTracks";
 import { CreateRoomForm } from "../features/rooms/CreateRoomForm";
 import { JoinRoomForm } from "../features/rooms/JoinRoomForm";
 import { listMyRooms } from "../features/rooms/api";
@@ -30,6 +31,7 @@ export function HomePage() {
   });
 
   const recentListening = useRecentListening();
+  const recentTracks = useMusicTracks(recentListening.entries.map((entry) => entry.trackId));
 
   return (
     <div className="flex flex-col gap-8">
@@ -123,7 +125,9 @@ export function HomePage() {
                 className="flex items-center justify-between gap-3 rounded-md border border-zinc-800 bg-zinc-900/60 px-3 py-2"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-sm text-zinc-100">{entry.trackTitle}</span>
+                  <span className="block truncate text-sm text-zinc-100">
+                    {recentTracks[entry.trackId]?.title ?? entry.trackTitle ?? "Audius track"}
+                  </span>
                   <span className="block text-xs text-zinc-500">
                     {formatRelativeTime(entry.startedAt)}
                   </span>

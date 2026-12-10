@@ -29,13 +29,14 @@ function parsePlaylistTrack(
   if (typeof track.catalog_key !== "string" || track.catalog_key.length === 0) {
     return null;
   }
-  if (typeof track.title !== "string" || track.title.length === 0) {
+  if (track.title !== null && (typeof track.title !== "string" || track.title.length === 0)) {
     return null;
   }
   if (
-    typeof track.duration_ms !== "number" ||
-    !Number.isInteger(track.duration_ms) ||
-    track.duration_ms <= 0
+    track.duration_ms !== null &&
+    (typeof track.duration_ms !== "number" ||
+      !Number.isInteger(track.duration_ms) ||
+      track.duration_ms <= 0)
   ) {
     return null;
   }

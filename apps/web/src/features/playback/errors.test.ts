@@ -15,6 +15,18 @@ describe("getPlaybackErrorMessage", () => {
     expect(getPlaybackErrorMessage("not_authenticated")).toBe(GENERIC_PLAYBACK_ERROR);
   });
 
+  it("maps actionable Audius and autoplay errors", () => {
+    expect(getPlaybackErrorMessage(new Error("Audius track unavailable."))).toContain(
+      "unavailable",
+    );
+    expect(getPlaybackErrorMessage(new Error("Audius track gated or unavailable"))).toContain(
+      "region",
+    );
+    expect(getPlaybackErrorMessage(new Error("Audius rate limit reached"))).toContain("shortly");
+    expect(getPlaybackErrorMessage(new Error("autoplay blocked"))).toContain("Press play");
+    expect(getPlaybackErrorMessage(new Error("Audius stream failed."))).toContain("Audius");
+  });
+
   it("skips our own API error wrapper messages", () => {
     expect(getPlaybackErrorMessage(new Error("revision conflict"))).toContain("another window");
   });

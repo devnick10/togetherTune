@@ -3,9 +3,9 @@ export interface PlaylistTrack {
   position: number;
   provider: string;
   catalogKey: string;
-  title: string;
+  title: string | null;
   artist: string | null;
-  durationMs: number;
+  durationMs: number | null;
   artworkUrl: string | null;
   addedBy: string | null;
   addedByName: string | null;

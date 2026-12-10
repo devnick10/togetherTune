@@ -9,6 +9,7 @@ export interface PlaybackAdapter {
   getPositionMs(): number;
   isPlaying(): boolean;
   setOnEnded(callback: () => void): void;
+  setOnError?(callback: (error: Error) => void): void;
   destroy(): void;
 }
 

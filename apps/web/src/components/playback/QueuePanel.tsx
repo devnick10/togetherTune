@@ -7,7 +7,9 @@ import {
 import type { QueueSnapshot } from "@togethertune/shared";
 import { useState, type DragEvent } from "react";
 
-import { getDefaultMusicProvider, resolveMusicTrack } from "../../features/music/registry";
+import { getDefaultMusicProvider } from "../../features/music/registry";
+import { useMusicTracks } from "../../features/music/useMusicTracks";
+import { AudiusSearch } from "../music/AudiusSearch";
 
 const BROWSE_TRACKS = getDefaultMusicProvider().browse();
 
@@ -38,6 +40,7 @@ export function QueuePanel({
 }: QueuePanelProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const resolvedTracks = useMusicTracks(snapshot?.entries.map((entry) => entry.trackId) ?? []);
 
   if (isPending) {
     return (
@@ -123,7 +126,7 @@ export function QueuePanel({
           ) : null}
           <ol className="flex flex-col gap-1.5">
             {entries.map((entry, index) => {
-              const track = resolveMusicTrack(entry.trackId);
+              const track = resolvedTracks[entry.trackId];
               const title = track?.title ?? "Unknown track";
               const upOrder = moveQueueEntry(entries, entry.id, -1);
               const downOrder = moveQueueEntry(entries, entry.id, 1);
@@ -225,6 +228,11 @@ export function QueuePanel({
         <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">
           Add to queue
         </p>
+        <AudiusSearch
+          onPick={(track) => onEnqueue(track.catalogKey)}
+          actionLabel={(track) => `Add ${track.title} to queue`}
+          disabled={isFull}
+        />
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {BROWSE_TRACKS.map((candidate) => (
             <div

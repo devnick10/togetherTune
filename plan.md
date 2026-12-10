@@ -1269,6 +1269,41 @@ If no provider meets the goal, stop this milestone and document the limitation
 rather than implementing a non-compliant workaround or claiming the requirement
 has been met.
 
+**Outcome (2026-12-09, M15.2 partial):** Implemented the Audius technical path
+behind the existing provider interfaces without claiming production clearance.
+Added migration `20261209000000_audius_reference_tracks.sql` for Option A
+IDs-only persistence: `tracks` and `playlist_tracks` now allow reference-only
+Audius rows with all display metadata `NULL`, sample rows still require metadata,
+and provider checks reject unknown providers or mixed metadata shapes. Internal
+`ensure_track_reference` helpers create Audius reference rows on demand and are
+revoked from client roles. Queue, playback, playlist, feed, reactable-track, and
+listening-history paths were updated to accept reference-only Audius IDs and to
+left-join nullable metadata. The client registers an Audius `MusicProvider` with
+search, in-memory session metadata/stream caches, a just-in-time `HTMLAudioElement`
+adapter, lazy stream resolution, non-seekable handling, and an Audius search picker
+in the queue and playlist panels. Sample Audio remains the default and fallback.
+Verification: `pnpm typecheck`, `pnpm lint`, `pnpm test` (44 shared + 158 web
+tests), `pnpm build`, `pnpm format:check`, and `bash scripts/db-tests/run.sh`
+passed. The migration was applied to the local Supabase database and recorded in
+`supabase_migrations.schema_migrations`; no hosted database change was made.
+`pnpm e2e` passed on rerun after the documented local Realtime presence cold-start
+flake.
+
+**Outcome (2026-12-10, M15.3 partial):** Added typed Audius API errors and
+actionable playback messages for unavailable, gated/region-restricted,
+rate-limited, network, server, autoplay-blocked, and invalid tracks. Signed stream
+URLs now carry their expiry into the adapter; stale/near-expiry URLs are refreshed
+before use. Media load/play failures retry the stream once per track load, while
+autoplay rejection does not trigger a pointless refresh. Obsolete metadata/stream
+requests are aborted on track change or adapter destroy, stale responses cannot
+overwrite a newer track, and pausing during a refresh preserves the paused intent.
+Non-seekable streams continue to ignore seek requests. Verification:
+`pnpm typecheck`, `pnpm lint`, `pnpm test` (44 shared + 178 web tests), `pnpm build`,
+and `pnpm format:check` passed. `pnpm e2e` passed 4/4 on rerun after the documented
+local Realtime presence cold-start flake. Remaining M15 work: two-browser Audius
+playback validation, attribution polish, and legal/product review before any
+production synchronized-listening claim.
+
 ### Milestone 16 — Real-provider synchronization and two-user reliability
 
 **Goal:** Validate synchronized playback with the selected provider, not only with

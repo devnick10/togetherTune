@@ -17,7 +17,7 @@ export interface RoomFeedItem {
 
 export interface RoomReactableTrack {
   trackId: string;
-  title: string;
+  title: string | null;
   artist: string | null;
   sources: string[];
 }

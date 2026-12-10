@@ -176,6 +176,7 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
         sendCommand({ status: "paused", seekTo: track.durationMs });
       }
     });
+    adapter.setOnError((err) => setError(getPlaybackErrorMessage(err)));
     adapterRef.current = adapter;
 
     void resyncFromServer();

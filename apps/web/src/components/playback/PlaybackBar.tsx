@@ -1,7 +1,8 @@
 import { nextQueueEntry } from "@togethertune/shared";
 import { useEffect, useState } from "react";
 
-import { getDefaultMusicProvider, resolveMusicTrack } from "../../features/music/registry";
+import { getDefaultMusicProvider } from "../../features/music/registry";
+import { useMusicTracks } from "../../features/music/useMusicTracks";
 import { estimatedPosition } from "../../features/playback/state";
 import { useRoomPlayback } from "../../features/playback/useRoomPlayback";
 import { useRoomQueue } from "../../features/queue/useRoomQueue";
@@ -43,7 +44,8 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
     return () => window.clearInterval(id);
   }, [state?.status]);
 
-  const track = resolveMusicTrack(state?.trackId);
+  const resolvedTracks = useMusicTracks([state?.trackId]);
+  const track = state?.trackId ? resolvedTracks[state.trackId] : null;
   const duration = track?.durationMs ?? 0;
   const estimated = state ? Math.round(estimatedPosition(state, Date.now(), track?.durationMs)) : 0;
   const shown = scrub !== null ? scrub : estimated;

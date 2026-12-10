@@ -10,6 +10,26 @@ const PLAYBACK_ERROR_MESSAGES: ReadonlyArray<{ match: string; message: string }>
   { match: "invalid status", message: "That playback action is not allowed." },
   { match: "invalid position", message: "That position is out of range." },
   { match: "failed to fetch", message: "Network error. Check your connection and try again." },
+  {
+    match: "audius track unavailable",
+    message: "This Audius track is unavailable.",
+  },
+  {
+    match: "audius track gated",
+    message: "This Audius track is gated or unavailable in your region.",
+  },
+  {
+    match: "audius rate limit",
+    message: "Audius is rate-limiting requests. Try again shortly.",
+  },
+  {
+    match: "autoplay blocked",
+    message: "Your browser blocked playback. Press play again.",
+  },
+  {
+    match: "audius",
+    message: "Audius could not play that track. It may be unavailable or region-restricted.",
+  },
 ];
 
 export const GENERIC_PLAYBACK_ERROR = "Playback could not be updated. Try again.";

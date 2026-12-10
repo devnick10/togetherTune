@@ -3,9 +3,9 @@ export interface PlaylistRawTrack {
   position: number;
   provider: string;
   catalog_key: string;
-  title: string;
+  title: string | null;
   artist: string | null;
-  duration_ms: number;
+  duration_ms: number | null;
   artwork_url: string | null;
   added_by: string | null;
   added_by_name: string | null;

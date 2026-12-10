@@ -29,8 +29,8 @@ export interface RecentListeningEntry {
   id: string;
   roomId: string;
   trackId: string;
-  trackTitle: string;
-  durationMs: number;
+  trackTitle: string | null;
+  durationMs: number | null;
   startedAt: string;
   endedAt: string | null;
 }

@@ -92,7 +92,7 @@ export function parseRoomReactableTracks(raw: unknown): RoomReactableTrack[] {
     }
     return {
       trackId: requiredString(entry.track_id, "reactable track id"),
-      title: requiredString(entry.title, "reactable title"),
+      title: optionalString(entry.title),
       artist: optionalString(entry.artist),
       sources: entry.sources,
     };
@@ -146,9 +146,9 @@ export function roomFeedActorName(item: RoomFeedItem): string {
   return item.actorDisplayName ?? item.actorUsername ?? "Someone";
 }
 
-export function activityDescription(item: RoomFeedItem): string {
+export function activityDescription(item: RoomFeedItem, resolvedTitle?: string | null): string {
   const actor = roomFeedActorName(item);
-  const track = item.trackTitle ?? "a track";
+  const track = item.trackTitle ?? resolvedTitle ?? "a track";
   switch (item.activityType) {
     case "queue_updated":
       return `${actor} updated the shared queue.`;

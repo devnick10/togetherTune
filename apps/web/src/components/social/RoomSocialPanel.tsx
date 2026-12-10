@@ -2,6 +2,7 @@ import { MAX_CHAT_MESSAGE_LENGTH, ROOM_FEED_RETENTION, SONG_REACTIONS } from "@t
 import type { SongReaction } from "@togethertune/shared";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
+import { useMusicTracks } from "../../features/music/useMusicTracks";
 import { formatRelativeTime } from "../../features/social/state";
 import { useRoomSocial } from "../../features/roomSocial/useRoomSocial";
 import { activityDescription, roomFeedActorName } from "../../features/roomSocial/state";
@@ -35,9 +36,17 @@ export function RoomSocialPanel({ roomId, currentUserId }: RoomSocialPanelProps)
   const [pendingReaction, setPendingReaction] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const resolvedTracks = useMusicTracks([
+    ...tracks.map((track) => track.trackId),
+    ...feed.map((item) => item.trackId),
+  ]);
 
   const selectedTrack =
     tracks.find((track) => track.trackId === selectedTrackId) ?? tracks[0] ?? null;
+  const selectedTitle =
+    (selectedTrack ? resolvedTracks[selectedTrack.trackId]?.title : null) ??
+    selectedTrack?.title ??
+    "Audius track";
   const chronologicalFeed = useMemo(() => [...feed].reverse(), [feed]);
   const trimmedMessage = message.trim();
 
@@ -126,7 +135,7 @@ export function RoomSocialPanel({ roomId, currentUserId }: RoomSocialPanelProps)
               >
                 {tracks.map((track) => (
                   <option key={track.trackId} value={track.trackId}>
-                    {track.title}
+                    {resolvedTracks[track.trackId]?.title ?? track.title ?? "Audius track"}
                   </option>
                 ))}
               </select>
@@ -138,7 +147,7 @@ export function RoomSocialPanel({ roomId, currentUserId }: RoomSocialPanelProps)
           <div className="flex flex-col gap-2">
             <div
               role="group"
-              aria-label={`Reactions for ${selectedTrack.title}`}
+              aria-label={`Reactions for ${selectedTitle}`}
               className="flex flex-wrap gap-2"
             >
               {SONG_REACTIONS.map((reaction) => {
@@ -152,7 +161,7 @@ export function RoomSocialPanel({ roomId, currentUserId }: RoomSocialPanelProps)
                   <button
                     key={reaction}
                     type="button"
-                    aria-label={`${REACTION_LABELS[reaction]} ${selectedTrack.title}`}
+                    aria-label={`${REACTION_LABELS[reaction]} ${selectedTitle}`}
                     aria-pressed={pressed}
                     disabled={pendingReaction !== null}
                     onClick={() => void handleReaction(selectedTrack.trackId, reaction)}
@@ -229,7 +238,12 @@ export function RoomSocialPanel({ roomId, currentUserId }: RoomSocialPanelProps)
                       aria-hidden="true"
                       className="h-1 w-1 shrink-0 rounded-full bg-zinc-600"
                     />
-                    <span className="text-[11px] text-zinc-500">{activityDescription(item)}</span>
+                    <span className="text-[11px] text-zinc-500">
+                      {activityDescription(
+                        item,
+                        item.trackId ? resolvedTracks[item.trackId]?.title : null,
+                      )}
+                    </span>
                     <time
                       dateTime={item.createdAt}
                       title={new Date(item.createdAt).toLocaleString()}

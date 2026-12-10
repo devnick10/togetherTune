@@ -13,5 +13,10 @@ export interface MusicProvider {
   browse: () => readonly MusicTrack[];
   /** Resolve a catalog key to provider-neutral metadata, or null if unknown. */
   resolveTrack: (catalogKey: string | null | undefined) => MusicTrack | null;
+  resolveTrackAsync?: (
+    catalogKey: string | null | undefined,
+    signal?: AbortSignal,
+  ) => Promise<MusicTrack | null>;
+  search?: (query: string, signal?: AbortSignal) => Promise<MusicTrack[]>;
   createPlaybackAdapter: () => PlaybackAdapter;
 }

@@ -1,9 +1,10 @@
 import type { MusicTrack } from "@togethertune/shared";
 
+import { audiusMusicProvider } from "./audiusProvider";
 import { sampleMusicProvider } from "./sampleProvider";
 import type { MusicProvider } from "./types";
 
-const PROVIDERS: readonly MusicProvider[] = [sampleMusicProvider];
+const PROVIDERS: readonly MusicProvider[] = [audiusMusicProvider, sampleMusicProvider];
 const PROVIDERS_BY_ID = new Map(PROVIDERS.map((provider) => [provider.id, provider] as const));
 
 export function listMusicProviders(): readonly MusicProvider[] {
@@ -15,7 +16,11 @@ export function getMusicProvider(providerId: string): MusicProvider | null {
 }
 
 export function getDefaultMusicProvider(): MusicProvider {
-  return PROVIDERS[0]!;
+  return sampleMusicProvider;
+}
+
+export function getSearchableMusicProviders(): readonly MusicProvider[] {
+  return PROVIDERS.filter((provider) => provider.search !== undefined);
 }
 
 /** Resolve a catalog key across all registered providers. */

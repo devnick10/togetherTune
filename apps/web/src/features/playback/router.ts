@@ -13,6 +13,7 @@ export class ProviderPlaybackAdapter implements PlaybackAdapter {
   private readonly adapters = new Map<string, PlaybackAdapter>();
   private activeProviderId: string | null = null;
   private onEnded: (() => void) | null = null;
+  private onError: ((error: Error) => void) | null = null;
 
   constructor(private readonly createAdapter: PlaybackAdapterFactory) {}
 
@@ -55,6 +56,13 @@ export class ProviderPlaybackAdapter implements PlaybackAdapter {
     }
   }
 
+  setOnError(callback: (error: Error) => void): void {
+    this.onError = callback;
+    for (const adapter of this.adapters.values()) {
+      adapter.setOnError?.(callback);
+    }
+  }
+
   destroy(): void {
     for (const adapter of this.adapters.values()) {
       adapter.destroy();
@@ -62,6 +70,7 @@ export class ProviderPlaybackAdapter implements PlaybackAdapter {
     this.adapters.clear();
     this.activeProviderId = null;
     this.onEnded = null;
+    this.onError = null;
   }
 
   private activeAdapter(): PlaybackAdapter | null {
@@ -79,6 +88,9 @@ export class ProviderPlaybackAdapter implements PlaybackAdapter {
     }
     if (this.onEnded) {
       adapter.setOnEnded(this.onEnded);
+    }
+    if (this.onError) {
+      adapter.setOnError?.(this.onError);
     }
     this.adapters.set(providerId, adapter);
     return adapter;

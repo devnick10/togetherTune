@@ -107,15 +107,18 @@ export function parseRecentListening(raw: unknown): RecentListeningEntry[] {
     if (!isRecord(entry)) {
       throw new Error("malformed history entry");
     }
-    if (typeof entry.duration_ms !== "number" || !Number.isFinite(entry.duration_ms)) {
+    if (
+      entry.duration_ms !== null &&
+      (typeof entry.duration_ms !== "number" || !Number.isFinite(entry.duration_ms))
+    ) {
       throw new Error("malformed history duration");
     }
     return {
       id: requiredString(entry.id, "history id"),
       roomId: requiredString(entry.room_id, "history room"),
       trackId: requiredString(entry.track_id, "history track"),
-      trackTitle: requiredString(entry.track_title, "history title"),
-      durationMs: entry.duration_ms,
+      trackTitle: optionalString(entry.track_title),
+      durationMs: entry.duration_ms as number | null,
       startedAt: parseIsoTime(entry.started_at, "started_at"),
       endedAt: entry.ended_at == null ? null : parseIsoTime(entry.ended_at, "ended_at"),
     };

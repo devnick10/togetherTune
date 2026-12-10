@@ -10,14 +10,19 @@ import type { MusicTrack, Playlist } from "@togethertune/shared";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { getDefaultMusicProvider } from "../../features/music/registry";
+import { useMusicTracks } from "../../features/music/useMusicTracks";
 import { useRoomPlaylists } from "../../features/playlists/useRoomPlaylists";
+import { AudiusSearch } from "../music/AudiusSearch";
 import { Button } from "../ui/Button";
 import { TextField } from "../ui/TextField";
 
 const BROWSE_TRACKS = getDefaultMusicProvider().browse();
 
-function formatDuration(ms: number): string {
-  const totalSeconds = ms <= 0 ? 0 : Math.floor(ms / 1000);
+function formatDuration(ms: number | null): string {
+  if (ms === null || ms <= 0) {
+    return "—";
+  }
+  const totalSeconds = Math.floor(ms / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
@@ -40,6 +45,10 @@ export function PlaylistPanel({ roomId }: PlaylistPanelProps) {
 
   const playlists = useMemo(() => (snapshot ? sortPlaylists(snapshot.playlists) : []), [snapshot]);
   const selected = playlists.find((playlist) => playlist.id === selectedId) ?? playlists[0] ?? null;
+  const resolvedTracks = useMusicTracks(
+    snapshot?.playlists.flatMap((playlist) => playlist.tracks.map((track) => track.catalogKey)) ??
+      [],
+  );
 
   useEffect(() => {
     setRenamingId(null);
@@ -346,6 +355,10 @@ export function PlaylistPanel({ roomId }: PlaylistPanelProps) {
               ) : (
                 <ol aria-label="Playlist tracks" className="flex flex-col gap-1.5">
                   {selectedTracks.map((track, index) => {
+                    const resolved = resolvedTracks[track.catalogKey];
+                    const title = resolved?.title ?? track.title ?? "Audius track";
+                    const artist = resolved?.artist ?? track.artist;
+                    const durationMs = resolved?.durationMs ?? track.durationMs;
                     const upOrder = movePlaylistTrack(selectedTracks, track.id, -1);
                     const downOrder = movePlaylistTrack(selectedTracks, track.id, 1);
                     const optimistic = track.id.startsWith("optimistic-");
@@ -358,10 +371,10 @@ export function PlaylistPanel({ roomId }: PlaylistPanelProps) {
                           {index + 1}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm text-zinc-100">{track.title}</p>
+                          <p className="truncate text-sm text-zinc-100">{title}</p>
                           <p className="truncate text-[11px] text-zinc-500">
-                            {track.artist ? `${track.artist} · ` : ""}
-                            {formatDuration(track.durationMs)} ·{" "}
+                            {artist ? `${artist} · ` : ""}
+                            {formatDuration(durationMs)} ·{" "}
                             {optimistic
                               ? "Adding…"
                               : track.addedByName
@@ -374,7 +387,7 @@ export function PlaylistPanel({ roomId }: PlaylistPanelProps) {
                             type="button"
                             onClick={() => void handleMoveTrack(track.id, -1)}
                             disabled={!upOrder || isBusy}
-                            aria-label={`Move ${track.title} up in playlist`}
+                            aria-label={`Move ${title} up in playlist`}
                             className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-30"
                           >
                             ↑
@@ -383,7 +396,7 @@ export function PlaylistPanel({ roomId }: PlaylistPanelProps) {
                             type="button"
                             onClick={() => void handleMoveTrack(track.id, 1)}
                             disabled={!downOrder || isBusy}
-                            aria-label={`Move ${track.title} down in playlist`}
+                            aria-label={`Move ${title} down in playlist`}
                             className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-30"
                           >
                             ↓
@@ -392,7 +405,7 @@ export function PlaylistPanel({ roomId }: PlaylistPanelProps) {
                             type="button"
                             onClick={() => void handleRemoveTrack(track.id)}
                             disabled={isBusy}
-                            aria-label={`Remove ${track.title} from playlist`}
+                            aria-label={`Remove ${title} from playlist`}
                             className="rounded-md px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-red-950/50 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Remove
@@ -408,6 +421,11 @@ export function PlaylistPanel({ roomId }: PlaylistPanelProps) {
                 <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">
                   Add to playlist
                 </p>
+                <AudiusSearch
+                  onPick={(track) => void handleAddTrack(track)}
+                  actionLabel={(track) => `Add ${track.title} to playlist`}
+                  disabled={isBusy || selectedIsFull}
+                />
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   {BROWSE_TRACKS.map((candidate) => (
                     <button

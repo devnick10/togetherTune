@@ -12,4 +12,5 @@ export interface MusicTrack {
   artist: string | null;
   durationMs: number;
   artworkUrl: string | null;
+  sourceUrl?: string | null;
 }

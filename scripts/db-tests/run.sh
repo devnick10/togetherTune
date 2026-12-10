@@ -92,6 +92,9 @@ psql_run -f - < "$SCRIPT_DIR/20-queue.sql"
 echo "Running playlist SQL assertions..."
 psql_run -f - < "$SCRIPT_DIR/25-playlists.sql"
 
+echo "Running Audius reference SQL assertions..."
+psql_run -f - < "$SCRIPT_DIR/28-audius.sql"
+
 echo "Running social SQL assertions..."
 psql_run -f - < "$SCRIPT_DIR/30-social.sql"
 
