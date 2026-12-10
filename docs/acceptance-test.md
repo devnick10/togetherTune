@@ -14,13 +14,18 @@ tagging a release and record the result in the final column.
 Run `pnpm dlx supabase@latest start`, `pnpm dlx supabase@latest db reset`, then
 `pnpm e2e`. The suite passes four specs:
 
-- registration, settings, sign-out, and sign-in;
+- registration, settings, sign-out, sign-in, and the skip-link focus target;
 - two-user room journey: create, invite, join, membership/presence, playback
-  play/pause/track switch, queue add/reorder/remove, playlist management, chat and
-  like/replay reactions, activity items, reload restoration, 375px no-overflow
-  check, and a third user denied by URL;
+  play/pause/track switch with 400 ms artificial RPC latency, 1-second drift
+  sampling, paused-position restore after reload, keyboard queue reordering, queue
+  add/reorder/remove, end-of-track auto-advance, playlist management, chat and
+  like/replay reactions, activity items, additional reload restoration, 375px
+  no-overflow check, and a third user denied by URL;
 - five-invite cap and the sixth-request error;
 - friend request, notification, and acceptance across two sessions.
+
+The gated `pnpm e2e:audius` and `pnpm e2e:audius:expiry` specs additionally cover
+two-browser Audius playback and client-TTL stream refresh.
 
 This verifies Realtime policy enforcement, RLS, and sync logic. It cannot confirm
 that audio is audible on two separate physical output devices, so keep the manual

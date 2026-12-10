@@ -1,6 +1,12 @@
 import type { QueueSnapshot } from "@togethertune/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  classifyOperationalError,
+  errorCodeOf,
+  errorNameOf,
+  logOperationalEvent,
+} from "../../lib/operationalLog";
 import { getSupabaseClient } from "../../lib/supabase";
 import { acquireRealtimeChannel, releaseRealtimeChannel } from "../../lib/realtimeChannel";
 import {
@@ -53,12 +59,18 @@ export function useRoomQueue(roomId: string | undefined) {
         setError(null);
       }
     } catch (err) {
+      logOperationalEvent("queue.resync_failed", {
+        channel: "queue",
+        reason: classifyOperationalError(err),
+        errorName: errorNameOf(err),
+        errorCode: errorCodeOf(err),
+      });
       setError(getQueueErrorMessage(err));
     }
   }, [roomId, setStateAndRef]);
 
   const sendMutation = useCallback(
-    (run: (revision: number) => Promise<QueueSnapshot>) => {
+    (operation: string, run: (revision: number) => Promise<QueueSnapshot>) => {
       const current = stateRef.current;
       if (!current) {
         return;
@@ -69,6 +81,13 @@ export function useRoomQueue(roomId: string | undefined) {
           setError(null);
         })
         .catch((err) => {
+          logOperationalEvent("queue.mutation_failed", {
+            channel: "queue",
+            operation,
+            reason: classifyOperationalError(err),
+            errorName: errorNameOf(err),
+            errorCode: errorCodeOf(err),
+          });
           void refreshQueue();
           setError(getQueueErrorMessage(err));
         });
@@ -122,6 +141,11 @@ export function useRoomQueue(roomId: string | undefined) {
         .subscribe((status) => {
           if (status === "SUBSCRIBED") {
             void refreshQueue();
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            logOperationalEvent("queue.channel_error", {
+              channel: "queue",
+              status,
+            });
           }
           setRealtimeStatus(status);
         });
@@ -138,13 +162,17 @@ export function useRoomQueue(roomId: string | undefined) {
   const controls = useMemo<QueueControls>(
     () => ({
       enqueue: (trackId) =>
-        sendMutation((revision) => enqueueTrack(roomId ?? "", revision, trackId)),
+        sendMutation("enqueue", (revision) => enqueueTrack(roomId ?? "", revision, trackId)),
       enqueueNext: (trackId) =>
-        sendMutation((revision) => enqueueTrackNext(roomId ?? "", revision, trackId)),
+        sendMutation("enqueue_next", (revision) =>
+          enqueueTrackNext(roomId ?? "", revision, trackId),
+        ),
       remove: (entryId) =>
-        sendMutation((revision) => removeQueueEntry(roomId ?? "", revision, entryId)),
+        sendMutation("remove", (revision) => removeQueueEntry(roomId ?? "", revision, entryId)),
       reorder: (orderedEntryIds) =>
-        sendMutation((revision) => reorderQueue(roomId ?? "", revision, orderedEntryIds)),
+        sendMutation("reorder", (revision) =>
+          reorderQueue(roomId ?? "", revision, orderedEntryIds),
+        ),
       resync: () => void refreshQueue(),
     }),
     [refreshQueue, roomId, sendMutation],

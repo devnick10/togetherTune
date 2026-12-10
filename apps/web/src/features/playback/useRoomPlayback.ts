@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  classifyOperationalError,
+  errorCodeOf,
+  errorNameOf,
+  logOperationalEvent,
+} from "../../lib/operationalLog";
 import { acquireRealtimeChannel, releaseRealtimeChannel } from "../../lib/realtimeChannel";
 import { getSupabaseClient } from "../../lib/supabase";
 import { getMusicProvider, resolveMusicTrack } from "../music/registry";
@@ -10,10 +16,16 @@ import { ProviderPlaybackAdapter } from "./router";
 import {
   anticipatedState,
   buildUpdateArgs,
+  estimatedPosition,
   idleState,
   normalizeServerRow,
+  pausePlaybackCommand,
+  playbackDriftMs,
   shouldAdoptEvent,
   shouldCommitRpcResult,
+  shouldCorrectPlaybackDrift,
+  PLAYBACK_DRIFT_CORRECTION_MS,
+  PLAYBACK_SYNC_TOLERANCE_MS,
 } from "./state";
 import type { PlaybackCommand, PlaybackState, ServerPlaybackRow } from "./types";
 
@@ -43,11 +55,14 @@ const neverHandledTrackEnd: NaturalEndHandler = () => false;
 export function useRoomPlayback(roomId: string | undefined, options?: RoomPlaybackOptions) {
   const [state, setState] = useState<PlaybackState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [driftMs, setDriftMs] = useState<number | null>(null);
   const [realtimeStatus, setRealtimeStatus] = useState<ChannelStatus | "UNKNOWN">("UNKNOWN");
 
   const stateRef = useRef<PlaybackState | null>(null);
   const optimisticRef = useRef<PlaybackState | null>(null);
   const adapterRef = useRef<PlaybackAdapter | null>(null);
+  const loadedTrackRef = useRef<string | null>(null);
+  const lastDriftLogRef = useRef(0);
   const naturalEndRef = useRef<NaturalEndHandler>(
     options?.onTrackNaturalEnd ?? neverHandledTrackEnd,
   );
@@ -74,16 +89,23 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
       return;
     }
     try {
-      adapter.loadTrack(track);
+      if (loadedTrackRef.current !== track.catalogKey) {
+        loadedTrackRef.current = null;
+        adapter.loadTrack(track);
+        loadedTrackRef.current = track.catalogKey;
+      }
     } catch (err) {
+      loadedTrackRef.current = null;
       if (adapter.isPlaying()) {
         adapter.pause();
       }
       setError(getPlaybackErrorMessage(err));
       return;
     }
-    if (next.positionMs > 0) {
-      adapter.seek(next.positionMs);
+
+    const targetPositionMs = estimatedPosition(next, Date.now(), track.durationMs);
+    if (targetPositionMs > 0) {
+      adapter.seek(targetPositionMs);
     }
     if (next.status === "playing") {
       adapter.play();
@@ -107,9 +129,35 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
         syncAdapter(next);
       }
     } catch (err) {
+      logOperationalEvent("playback.resync_failed", {
+        channel: "playback",
+        reason: classifyOperationalError(err),
+        errorName: errorNameOf(err),
+        errorCode: errorCodeOf(err),
+      });
       setError(getPlaybackErrorMessage(err));
     }
   }, [roomId, setStateAndRef, syncAdapter]);
+
+  useEffect(() => {
+    if (!roomId) {
+      return;
+    }
+    const handleOnline = () => {
+      void resyncFromServer();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void resyncFromServer();
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [resyncFromServer, roomId]);
 
   const sendCommand = useCallback(
     (command: PlaybackCommand) => {
@@ -121,6 +169,13 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
       try {
         args = buildUpdateArgs(current, command, resolveMusicTrack);
       } catch (err) {
+        logOperationalEvent("playback.command_failed", {
+          channel: "playback",
+          operation: command.status,
+          reason: classifyOperationalError(err),
+          errorName: errorNameOf(err),
+          errorCode: errorCodeOf(err),
+        });
         setError(getPlaybackErrorMessage(err));
         return;
       }
@@ -146,6 +201,13 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
           if (optimisticRef.current === anticipated) {
             optimisticRef.current = null;
           }
+          logOperationalEvent("playback.command_failed", {
+            channel: "playback",
+            operation: command.status,
+            reason: classifyOperationalError(err),
+            errorName: errorNameOf(err),
+            errorCode: errorCodeOf(err),
+          });
           void resyncFromServer();
           setError(getPlaybackErrorMessage(err));
         });
@@ -176,7 +238,16 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
         sendCommand({ status: "paused", seekTo: track.durationMs });
       }
     });
-    adapter.setOnError((err) => setError(getPlaybackErrorMessage(err)));
+    adapter.setOnError((err) => {
+      logOperationalEvent("playback.provider_error", {
+        channel: "playback",
+        provider: resolveMusicTrack(stateRef.current?.trackId ?? null)?.provider,
+        reason: classifyOperationalError(err),
+        errorName: errorNameOf(err),
+        errorCode: errorCodeOf(err),
+      });
+      setError(getPlaybackErrorMessage(err));
+    });
     adapterRef.current = adapter;
 
     void resyncFromServer();
@@ -249,6 +320,11 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
         .subscribe((status) => {
           if (status === "SUBSCRIBED") {
             synced();
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            logOperationalEvent("playback.channel_error", {
+              channel: "playback",
+              status,
+            });
           }
           setRealtimeStatus(status);
         });
@@ -258,11 +334,51 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
       active = false;
       adapter.destroy();
       adapterRef.current = null;
+      loadedTrackRef.current = null;
+      lastDriftLogRef.current = 0;
+      setDriftMs(null);
       if (channel) {
         releaseRealtimeChannel(client, channel);
       }
     };
   }, [resyncFromServer, roomId, sendCommand, setStateAndRef, syncAdapter]);
+
+  useEffect(() => {
+    if (state?.status !== "playing") {
+      setDriftMs(null);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const current = stateRef.current;
+      const adapter = adapterRef.current;
+      if (!current || current.status !== "playing" || current.optimistic || !adapter) {
+        return;
+      }
+      if (!adapter.isPlaying()) {
+        setDriftMs(null);
+        return;
+      }
+      const track = resolveMusicTrack(current.trackId);
+      const expected = estimatedPosition(current, Date.now(), track?.durationMs);
+      const drift = playbackDriftMs(expected, adapter.getPositionMs());
+      setDriftMs(drift);
+      if (shouldCorrectPlaybackDrift(drift)) {
+        adapter.seek(expected);
+        const now = Date.now();
+        if (now - lastDriftLogRef.current >= 10_000) {
+          lastDriftLogRef.current = now;
+          logOperationalEvent("playback.drift_corrected", {
+            channel: "playback",
+            provider: track?.provider,
+            driftMs: Math.round(drift),
+            thresholdMs: PLAYBACK_DRIFT_CORRECTION_MS,
+            revision: current.revision,
+          });
+        }
+      }
+    }, 1_000);
+    return () => window.clearInterval(timer);
+  }, [state?.optimistic, state?.status, state?.trackId]);
 
   const controls = useMemo<PlaybackControls>(
     () => ({
@@ -272,8 +388,10 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
         }
       },
       pause: () => {
-        if (stateRef.current?.status === "playing") {
-          sendCommand({ status: "paused" });
+        const current = stateRef.current;
+        if (current?.status === "playing") {
+          const track = resolveMusicTrack(current.trackId);
+          sendCommand(pausePlaybackCommand(current, Date.now(), track?.durationMs));
         }
       },
       seekTo: (positionMs) =>
@@ -292,5 +410,10 @@ export function useRoomPlayback(roomId: string | undefined, options?: RoomPlayba
     error,
     isLive: realtimeStatus === "SUBSCRIBED",
     controls,
+    sync: {
+      driftMs,
+      toleranceMs: PLAYBACK_SYNC_TOLERANCE_MS,
+      correctionThresholdMs: PLAYBACK_DRIFT_CORRECTION_MS,
+    },
   };
 }

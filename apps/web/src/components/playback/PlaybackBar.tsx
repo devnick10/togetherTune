@@ -1,9 +1,9 @@
-import { nextQueueEntry } from "@togethertune/shared";
+import { nextQueueEntry, SAMPLE_PROVIDER_ID } from "@togethertune/shared";
 import { useEffect, useState } from "react";
 
 import { getDefaultMusicProvider } from "../../features/music/registry";
 import { useMusicTracks } from "../../features/music/useMusicTracks";
-import { estimatedPosition } from "../../features/playback/state";
+import { estimatedPosition, playbackSyncLabel } from "../../features/playback/state";
 import { useRoomPlayback } from "../../features/playback/useRoomPlayback";
 import { useRoomQueue } from "../../features/queue/useRoomQueue";
 import { TrackSourceLink } from "../music/TrackSourceLink";
@@ -24,7 +24,7 @@ type PlaybackBarProps = {
 
 export function PlaybackBar({ roomId }: PlaybackBarProps) {
   const queue = useRoomQueue(roomId);
-  const { state, error, isLive, controls } = useRoomPlayback(roomId, {
+  const { state, error, isLive, controls, sync } = useRoomPlayback(roomId, {
     onTrackNaturalEnd: (currentTrackId) => {
       const next = nextQueueEntry(queue.snapshot?.entries ?? [], currentTrackId);
       if (!next) {
@@ -82,6 +82,7 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
   }
 
   const isPlaying = state.status === "playing";
+  const syncLabel = playbackSyncLabel(sync.driftMs);
   const playNext = queue.snapshot ? nextQueueEntry(queue.snapshot.entries, state.trackId) : null;
 
   return (
@@ -126,13 +127,19 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-zinc-100">
+                <p aria-live="polite" className="truncate text-sm font-medium text-zinc-100">
                   {track?.title ?? "Unknown track"}
                 </p>
                 {track?.artist || track?.sourceUrl ? (
                   <p className="flex flex-wrap items-center gap-1.5 truncate text-[11px] text-zinc-500">
                     {track.artist ? <span className="truncate">{track.artist}</span> : null}
                     <TrackSourceLink track={track} />
+                  </p>
+                ) : null}
+                {track && track.provider !== SAMPLE_PROVIDER_ID ? (
+                  <p className="mt-1 text-[11px] text-amber-300/80">
+                    Experimental provider: each listener plays their own official stream; sync may
+                    vary under network or buffering conditions.
                   </p>
                 ) : null}
               </div>
@@ -185,6 +192,7 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
                 step={500}
                 value={Math.min(shown, Math.max(duration, 1))}
                 aria-label="Playback position"
+                aria-valuetext={`${formatPosition(shown)} of ${formatPosition(duration)}`}
                 disabled={isDragging ? false : !track}
                 onChange={(event) => setScrub(Number(event.target.value))}
                 onPointerDown={() => setScrub(estimated)}
@@ -223,7 +231,26 @@ export function PlaybackBar({ roomId }: PlaybackBarProps) {
                   ))}
                 </select>
               </label>
-              <span className="text-[11px] tabular-nums text-zinc-600">rev {state.revision}</span>
+              <div className="flex items-center gap-3 text-[11px] tabular-nums text-zinc-600">
+                {isPlaying && syncLabel ? (
+                  <span
+                    role="status"
+                    aria-label={`Playback sync: ${syncLabel}`}
+                    data-drift-ms={sync.driftMs ?? undefined}
+                    title={`Healthy drift target ±${sync.toleranceMs / 1_000}s; local correction above ${
+                      sync.correctionThresholdMs / 1_000
+                    }s.`}
+                    className={
+                      syncLabel === "In sync"
+                        ? "rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-300"
+                        : "rounded-full bg-amber-500/10 px-2 py-0.5 text-amber-300"
+                    }
+                  >
+                    {syncLabel}
+                  </span>
+                ) : null}
+                <span>rev {state.revision}</span>
+              </div>
             </div>
           </div>
         )}

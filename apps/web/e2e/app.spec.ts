@@ -93,6 +93,17 @@ test("auth: register, view settings, sign out, and sign back in", async ({ page 
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Welcome, Avery" })).toBeVisible();
+
+  // The skip link is the first keyboard stop and moves focus into main content.
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+  await page.keyboard.press("Tab");
+  const skipLink = page.getByRole("link", { name: "Skip to content" });
+  await expect(skipLink).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main-content")).toBeFocused();
 });
 
 test("two-user journey: room, presence, playback, queue, reconnect, mobile, isolation", async ({
@@ -109,6 +120,13 @@ test("two-user journey: room, presence, playback, queue, reconnect, mobile, isol
   const pageA = await contextA.newPage();
   const pageB = await contextB.newPage();
   const pageC = await contextC.newPage();
+
+  // Artificial latency for B's playback writes. The authoritative revision still
+  // converges for both clients, but B's command reaches the server late.
+  await contextB.route("**/rest/v1/rpc/update_room_playback", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await route.continue();
+  });
 
   try {
     await register(pageA, userA.name, userA.email);
@@ -151,13 +169,29 @@ test("two-user journey: room, presence, playback, queue, reconnect, mobile, isol
     await expect(pageB.getByRole("button", { name: "Pause", exact: true })).toBeVisible({
       timeout: 20_000,
     });
+    await expect(pageA.getByText(/Experimental provider:/)).toHaveCount(0);
 
-    // B pauses; A reflects paused state.
+    // Drift is sampled on both clients and stays inside the healthy 1s target.
+    for (const page of [pageA, pageB]) {
+      const sync = page.getByRole("status", { name: /Playback sync/ });
+      await expect(sync).toHaveText("In sync", { timeout: 10_000 });
+      const drift = Number(await sync.getAttribute("data-drift-ms"));
+      expect(Number.isFinite(drift)).toBe(true);
+      expect(Math.abs(drift)).toBeLessThanOrEqual(1_000);
+    }
+
+    await pageA.waitForTimeout(1_200);
+    const positionBeforePause = Number(await pageA.getByLabel("Playback position").inputValue());
+
+    // B pauses over the artificial 400ms latency; A reflects the same frozen
+    // position within the documented 2s tolerance.
     await pageB.getByRole("button", { name: "Pause", exact: true }).click();
     await expect(pageB.getByRole("button", { name: "Play", exact: true })).toBeVisible();
     await expect(pageA.getByRole("button", { name: "Play", exact: true })).toBeVisible({
       timeout: 20_000,
     });
+    const positionAfterPause = Number(await pageA.getByLabel("Playback position").inputValue());
+    expect(Math.abs(positionAfterPause - positionBeforePause)).toBeLessThanOrEqual(2_000);
 
     // B switches track; A follows the new track.
     await pageB.getByLabel("Switch track").selectOption(TRACK_ID.bright);
@@ -184,6 +218,15 @@ test("two-user journey: room, presence, playback, queue, reconnect, mobile, isol
       timeout: 20_000,
     });
     await expect(pageA.getByText("Last change by Bob")).toBeVisible({ timeout: 20_000 });
+
+    // Keyboard-only participants can reorder with the arrow-button alternative.
+    const keyboardMove = pageA.getByRole("button", { name: `Move ${TRACK.middle} down` });
+    await keyboardMove.focus();
+    await expect(keyboardMove).toBeFocused();
+    await pageA.keyboard.press("Enter");
+    await expect(pageB.locator("ol > li").nth(2)).toContainText(TRACK.middle, {
+      timeout: 20_000,
+    });
 
     await pageB.getByRole("button", { name: `Play ${TRACK.deep} now` }).click();
     await expect(pageA.getByLabel("Switch track")).toHaveValue("sample-tone-220", {
@@ -264,10 +307,25 @@ test("two-user journey: room, presence, playback, queue, reconnect, mobile, isol
     await socialB.getByRole("button", { name: "Send" }).click();
     await expect(socialA.getByText("Hi Alice")).toBeVisible({ timeout: 20_000 });
 
-    // Reconnection: reloading B restores room, playback, queue, chat, and reactions.
+    // Reconnection: pause first, then reloading B restores the frozen position,
+    // room, queue, chat, and reactions.
+    await pageB.getByRole("button", { name: "Pause", exact: true }).click();
+    await expect(pageA.getByRole("button", { name: "Play", exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+    const pausedPositionBeforeReload = Number(
+      await pageB.getByLabel("Playback position").inputValue(),
+    );
     await pageB.reload();
     await expect(pageB.getByRole("heading", { name: roomName })).toBeVisible();
     await expect(pageB.getByLabel("Switch track")).toHaveValue("sample-tone-220");
+    await expect(pageB.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+    const pausedPositionAfterReload = Number(
+      await pageB.getByLabel("Playback position").inputValue(),
+    );
+    expect(Math.abs(pausedPositionAfterReload - pausedPositionBeforeReload)).toBeLessThanOrEqual(
+      2_000,
+    );
     await expect(pageB.getByText("2 tracks", { exact: true })).toBeVisible();
     await expect(pageB.getByText("Hello from Alice")).toBeVisible({ timeout: 20_000 });
     await expect(
@@ -282,6 +340,21 @@ test("two-user journey: room, presence, playback, queue, reconnect, mobile, isol
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
+
+    // End-of-track: seek near the end and let the queue auto-advance on both
+    // clients. The queue is [bright, deep], so deep wraps to bright.
+    await pageA.getByRole("button", { name: "Play", exact: true }).click();
+    await expect(pageA.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+    const slider = pageA.getByLabel("Playback position");
+    await slider.focus();
+    await slider.press("End");
+    await slider.press("ArrowLeft");
+    await expect(pageA.getByLabel("Switch track")).toHaveValue("sample-tone-660", {
+      timeout: 20_000,
+    });
+    await expect(pageB.getByLabel("Switch track")).toHaveValue("sample-tone-660", {
+      timeout: 20_000,
+    });
 
     // Isolation: a non-member cannot open the room by URL.
     await pageC.goto(`/rooms/${roomId}`);

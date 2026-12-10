@@ -34,6 +34,10 @@ email-confirmation settings.
 
 ## Documentation
 
+- [`docs/architecture.md`](docs/architecture.md) — runtime topology, shared state,
+  security, providers, and deployment.
+- [`docs/operations.md`](docs/operations.md) — diagnostic events, privacy
+  boundaries, dependency limits, and recovery procedures.
 - [`docs/acceptance-test.md`](docs/acceptance-test.md) — manual two-session
   release checklist (presence, playback, queue, reconnection, mobile, security).
 - [`docs/known-limitations.md`](docs/known-limitations.md) — current limitations
@@ -83,8 +87,8 @@ example `pnpm exec turbo run build --filter=@togethertune/web`.
 - `pnpm e2e` runs the Playwright suite against the local Supabase stack with two
   isolated browser sessions. It covers registration, settings and sign-out,
   room create/invite/join, live membership and presence, playback and queue sync,
-  reconnection, mobile layout, non-member isolation, the invite cap, and the
-  friend-request notification flow. Docker and the Supabase CLI are required:
+  reconnection, keyboard and skip-link accessibility, mobile layout, non-member
+  isolation, the invite cap, and the friend-request notification flow. Docker and the Supabase CLI are required:
   `pnpm dlx supabase@latest start`, then
   `pnpm dlx supabase@latest db reset` to apply migrations. Install the browser
   once with `pnpm --filter @togethertune/web e2e:install`. The manual audio

@@ -1373,40 +1373,96 @@ deployment were made; Audius remains conditional pending legal/product review.
 
 ### Milestone 16 — Real-provider synchronization and two-user reliability
 
-**Goal:** Validate synchronized playback with the selected provider, not only with
-sample audio.
+**Goal:** Make the existing two-person listening experience reliable under real
+network conditions, without adding new product features.
 
-Tasks:
+**Status (2026-12-10, completed):** M15.4 already validated provider-neutral
+two-browser playback with Audius. M16 therefore focused only on the reliability
+gaps below; completed Audius search, attribution, and stream refresh work was not
+repeated as new scope.
 
-1. Reuse authoritative room playback state and the provider-neutral adapter
-   boundary.
-2. Validate provider-specific play, pause, seek, track-change, and end-of-track
-   behavior for two independent clients.
-3. Measure synchronization drift under normal network conditions and artificial
-   latency.
-4. Handle ads, interruptions, buffering, autoplay rejection, expired sessions,
-   and provider disconnects where applicable.
-5. Reconcile playback after refresh, tab suspension, network loss, and room
-   re-entry.
-6. Define whether either member can control playback or whether a host/DJ mode is
-   required by provider constraints.
-7. Document measured synchronization tolerance; do not promise sample-accurate
-   playback unless tests demonstrate it.
-8. Add end-to-end tests using two authenticated browser sessions and the permitted
-   provider test path.
+Already covered by M15.2-M15.4:
+
+- Authoritative revisioned room playback and the provider-neutral adapter boundary.
+- Real Audius search, metadata resolution, signed stream playback, bounded stream
+  refresh, autoplay/error mapping, and safe attribution.
+- Two-browser live Audius play, pause, seek, track convergence, and reload restore.
+- Sample-audio two-user queue, playlist, chat, reaction, presence, and isolation
+  journeys.
+
+M16 delta:
+
+1. Reconcile pause and reconnect positions correctly. Pausing must freeze the
+   current authoritative playhead so a reload does not jump back to the last
+   play/seek anchor.
+2. Avoid reloading or re-resolving an unchanged track when only playback intent
+   changes. Play, pause, and seek should reuse the loaded adapter state.
+3. Sample local drift once per second while playing. Compare the adapter position
+   with the clock-skew-corrected authoritative estimate, expose a visible sync
+   state, and correct locally only beyond the hard threshold.
+4. Resync on `online` and when a hidden tab becomes visible again, in addition to
+   Realtime resubscribe and manual retry.
+5. Add deterministic artificial-latency coverage to the two-user Playwright
+   journey and assert convergence after the delay.
+6. Keep the control policy explicit: either member may control playback; the
+   server revision and last-write-wins policy resolve conflicts. No host/DJ mode
+   is introduced because the selected providers do not require it.
+7. Show a concise experimental-provider disclosure when a non-Sample track is
+   active. Audius has no ad model in this path; buffering, autoplay rejection,
+   provider errors, and non-seekable streams remain documented limitations.
+8. Document the measured tolerance, test conditions, and remaining provider
+   verification gaps. Do not claim sample-accurate playback.
 
 Acceptance criteria:
 
-- Both clients converge on the same track and playback intent.
-- Drift is measured and remains within a documented tolerance for supported
-  conditions.
-- Stale events and simultaneous controls do not overwrite newer room state.
-- Refresh/reconnect restores the correct track, queue, and playback position.
-- Provider limitations are visible to users and documented.
+- Both clients converge on the same track and playback intent after play, pause,
+  seek, track change, and end-of-track/queue advance.
+- A pause followed by reload restores the frozen position within 2 seconds.
+- Reload, tab visibility return, and network reconnection restore the latest
+  track, queue, and playback position without requiring a manual retry.
+- Drift is sampled while playing; normal sample playback stays within a 1-second
+  healthy target, and local correction occurs only when drift exceeds 2 seconds.
+- A 400 ms artificial delay on a controller’s playback RPC still converges within
+  the documented 2-second tolerance and does not regress the room revision.
+- Stale events and simultaneous controls never overwrite a newer revision; the
+  losing client resyncs rather than corrupting state.
+- Unchanged tracks are not torn down or re-resolved for play/pause/seek updates.
+- The active non-Sample provider disclosure and the 2-second tolerance are visible
+  in the room, and the limitations are recorded in docs.
+- Unit tests cover drift math, pause positioning, and revision races; the default
+  two-browser E2E covers latency and reconnect position; gated live Audius tests
+  remain the provider path.
+
+**Outcome (2026-12-10, M16 completed):** Pausing now snapshots the estimated
+playhead through the existing seek RPC, so paused reloads restore the frozen
+position instead of the last play/seek anchor. Reconciliation reuses an unchanged
+provider track instead of reloading or re-resolving it for play/pause/seek, seeks
+to the clock-skew-corrected position on reconnect, and resyncs on `online` and
+hidden-to-visible transitions. Clients sample local drift every second, show
+“In sync”/“Resyncing,” and locally correct only beyond 2 seconds while the healthy
+target is 1 second. Non-Sample tracks show an experimental-provider notice.
+The default two-browser journey now injects 400 ms latency into one controller’s
+playback RPC and verifies finite drift within 1 second, remote pause within 2
+seconds, paused-position restore after reload within 2 seconds, and end-of-track
+queue auto-advance on both clients. Verification: typecheck, lint, 44 shared + 186
+web tests, build, format, default Playwright 4/4, live two-browser Audius 1/1, and
+live client-TTL refresh 1/1 passed. No database migrations, hosted Supabase changes,
+or production deployment were made. Known gaps: physical-device audibility, live
+Audius end-of-track behavior, and drift beyond the target while Audius buffers or
+returns a non-seekable stream remain documented limitations.
 
 ### Milestone 17 — Product polish and release validation
 
 **Goal:** Finish the shared listening experience and verify it end to end.
+
+**Status (2026-12-10, in progress):** Automated diagnostics and accessibility
+polish are implemented. The browser emits privacy-bounded operational events for
+playback/provider, queue, playlist, chat, and provider failures, with recovery
+documented in `docs/operations.md` and the architecture summarized in
+`docs/architecture.md`. Keyboard queue reordering, slider value text, polite track
+announcements, and a focusable skip-link target are covered by the two-session
+E2E. The hosted two-device manual acceptance and production provider/legal review
+remain open release gates.
 
 Tasks:
 
@@ -1437,6 +1493,17 @@ Acceptance criteria:
 - Security, mobile usability, reconnect behavior, and limitations are reviewed.
 - The project does not claim free full-track playback unless provider and two-user
   tests demonstrate it.
+
+**Progress verification (2026-12-10):** `docs/architecture.md` and
+`docs/operations.md` now cover topology, database/security boundaries, provider
+constraints, deployment, diagnostic events, and recovery. The logger allowlist is
+unit-tested so chat bodies, titles, names, emails, IDs, tokens, URLs, and raw error
+text cannot be recorded. Typecheck, lint, build, format, 44 shared + 191 web tests,
+the default Playwright suite (4/4, 2 gated skipped), the full database RLS/RPC
+suite, live two-browser Audius (1/1), and the 5.2-minute client-TTL refresh (1/1)
+passed. Remaining release gates: hosted Realtime settings, two physical-device
+audio checks, hosted manual sign-off, and production provider/legal review. M18 and
+M19 are not defined in this plan.
 
 ### Existing provider research notes
 

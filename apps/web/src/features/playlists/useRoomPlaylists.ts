@@ -2,6 +2,12 @@ import { sortPlaylistTracks } from "@togethertune/shared";
 import type { MusicTrack, PlaylistSnapshot, PlaylistTrack } from "@togethertune/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  classifyOperationalError,
+  errorCodeOf,
+  errorNameOf,
+  logOperationalEvent,
+} from "../../lib/operationalLog";
 import { getSupabaseClient } from "../../lib/supabase";
 import { acquireRealtimeChannel, releaseRealtimeChannel } from "../../lib/realtimeChannel";
 import {
@@ -57,12 +63,19 @@ export function useRoomPlaylists(roomId: string | undefined) {
         setError(null);
       }
     } catch (err) {
+      logOperationalEvent("playlist.resync_failed", {
+        channel: "playlist",
+        reason: classifyOperationalError(err),
+        errorName: errorNameOf(err),
+        errorCode: errorCodeOf(err),
+      });
       setError(getPlaylistErrorMessage(err));
     }
   }, [roomId, setStateAndRef]);
 
   const sendMutation = useCallback(
     (
+      operation: string,
       run: (revision: number) => Promise<PlaylistSnapshot>,
       optimistic?: (snapshot: PlaylistSnapshot) => PlaylistSnapshot | null,
     ): Promise<PlaylistSnapshot | null> => {
@@ -84,6 +97,13 @@ export function useRoomPlaylists(roomId: string | undefined) {
           return snapshot;
         })
         .catch(async (err) => {
+          logOperationalEvent("playlist.mutation_failed", {
+            channel: "playlist",
+            operation,
+            reason: classifyOperationalError(err),
+            errorName: errorNameOf(err),
+            errorCode: errorCodeOf(err),
+          });
           await refreshPlaylists();
           setError(getPlaylistErrorMessage(err));
           return null;
@@ -138,6 +158,11 @@ export function useRoomPlaylists(roomId: string | undefined) {
         .subscribe((status) => {
           if (status === "SUBSCRIBED") {
             void refreshPlaylists();
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            logOperationalEvent("playlist.channel_error", {
+              channel: "playlist",
+              status,
+            });
           }
           setRealtimeStatus(status);
         });
@@ -158,6 +183,7 @@ export function useRoomPlaylists(roomId: string | undefined) {
         const now = new Date().toISOString();
         const tempId = optimisticId();
         return sendMutation(
+          "create",
           (revision) => createPlaylist(roomId ?? "", revision, trimmed),
           (current) => ({
             ...current,
@@ -180,6 +206,7 @@ export function useRoomPlaylists(roomId: string | undefined) {
         const trimmed = name.trim();
         const now = new Date().toISOString();
         return sendMutation(
+          "rename",
           (revision) => renamePlaylist(roomId ?? "", revision, playlistId, trimmed),
           (current) => ({
             ...current,
@@ -193,6 +220,7 @@ export function useRoomPlaylists(roomId: string | undefined) {
       },
       deletePlaylist: (playlistId) =>
         sendMutation(
+          "delete",
           (revision) => deletePlaylist(roomId ?? "", revision, playlistId),
           (current) => ({
             ...current,
@@ -203,6 +231,7 @@ export function useRoomPlaylists(roomId: string | undefined) {
         const now = new Date().toISOString();
         const tempId = optimisticId();
         return sendMutation(
+          "add_track",
           (revision) =>
             addPlaylistTrack(roomId ?? "", revision, playlistId, track.provider, track.catalogKey),
           (current) => ({
@@ -237,6 +266,7 @@ export function useRoomPlaylists(roomId: string | undefined) {
       removeTrack: (playlistId, trackId) => {
         const now = new Date().toISOString();
         return sendMutation(
+          "remove_track",
           (revision) => removePlaylistTrack(roomId ?? "", revision, playlistId, trackId),
           (current) => ({
             ...current,
@@ -258,6 +288,7 @@ export function useRoomPlaylists(roomId: string | undefined) {
       reorder: (playlistId, orderedTrackIds) => {
         const now = new Date().toISOString();
         return sendMutation(
+          "reorder",
           (revision) => reorderPlaylistTracks(roomId ?? "", revision, playlistId, orderedTrackIds),
           (current) => ({
             ...current,

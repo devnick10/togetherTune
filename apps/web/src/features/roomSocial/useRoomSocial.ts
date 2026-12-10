@@ -2,6 +2,12 @@ import { ROOM_FEED_PAGE_SIZE } from "@togethertune/shared";
 import type { SongReaction } from "@togethertune/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  classifyOperationalError,
+  errorCodeOf,
+  errorNameOf,
+  logOperationalEvent,
+} from "../../lib/operationalLog";
 import { acquireRealtimeChannel, releaseRealtimeChannel } from "../../lib/realtimeChannel";
 import { getSupabaseClient } from "../../lib/supabase";
 import {
@@ -72,6 +78,13 @@ export function useRoomSocial(roomId: string | undefined) {
         }
         setError(null);
       } catch (err) {
+        logOperationalEvent("chat.feed_sync_failed", {
+          channel: "chat",
+          operation: merge ? "merge_latest" : "refresh_latest",
+          reason: classifyOperationalError(err),
+          errorName: errorNameOf(err),
+          errorCode: errorCodeOf(err),
+        });
         if (roomIdRef.current === roomId) {
           setError(getRoomSocialErrorMessage(err));
         }
@@ -108,6 +121,13 @@ export function useRoomSocial(roomId: string | undefined) {
       setHasMoreAndRef(page.length >= ROOM_FEED_PAGE_SIZE);
       setError(null);
     } catch (err) {
+      logOperationalEvent("chat.feed_sync_failed", {
+        channel: "chat",
+        operation: "load_older",
+        reason: classifyOperationalError(err),
+        errorName: errorNameOf(err),
+        errorCode: errorCodeOf(err),
+      });
       if (roomIdRef.current === roomId) {
         setError(getRoomSocialErrorMessage(err));
       }
@@ -128,6 +148,13 @@ export function useRoomSocial(roomId: string | undefined) {
         setReactionError(null);
       }
     } catch (err) {
+      logOperationalEvent("chat.reactions_sync_failed", {
+        channel: "chat",
+        operation: "reactable_tracks",
+        reason: classifyOperationalError(err),
+        errorName: errorNameOf(err),
+        errorCode: errorCodeOf(err),
+      });
       if (roomIdRef.current === roomId) {
         setReactionError(getRoomSocialErrorMessage(err));
       }
@@ -145,6 +172,13 @@ export function useRoomSocial(roomId: string | undefined) {
         setReactionError(null);
       }
     } catch (err) {
+      logOperationalEvent("chat.reactions_sync_failed", {
+        channel: "chat",
+        operation: "refresh_reactions",
+        reason: classifyOperationalError(err),
+        errorName: errorNameOf(err),
+        errorCode: errorCodeOf(err),
+      });
       if (roomIdRef.current === roomId) {
         setReactionError(getRoomSocialErrorMessage(err));
       }
@@ -269,6 +303,11 @@ export function useRoomSocial(roomId: string | undefined) {
             void refreshLatest(true);
             void refreshReactableTracks();
             void refreshReactions();
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            logOperationalEvent("chat.channel_error", {
+              channel: "chat",
+              status,
+            });
           }
           setRealtimeStatus(status);
         });
@@ -302,6 +341,13 @@ export function useRoomSocial(roomId: string | undefined) {
         await refreshLatest(true);
         return true;
       } catch (err) {
+        logOperationalEvent("chat.send_failed", {
+          channel: "chat",
+          operation: "send",
+          reason: classifyOperationalError(err),
+          errorName: errorNameOf(err),
+          errorCode: errorCodeOf(err),
+        });
         if (roomIdRef.current === roomId) {
           setError(getRoomSocialErrorMessage(err));
         }
@@ -324,6 +370,13 @@ export function useRoomSocial(roomId: string | undefined) {
         await refreshReactions();
         return true;
       } catch (err) {
+        logOperationalEvent("chat.reaction_failed", {
+          channel: "chat",
+          operation: "toggle_reaction",
+          reason: classifyOperationalError(err),
+          errorName: errorNameOf(err),
+          errorCode: errorCodeOf(err),
+        });
         if (roomIdRef.current === roomId) {
           setReactionError(getRoomSocialErrorMessage(err));
         }

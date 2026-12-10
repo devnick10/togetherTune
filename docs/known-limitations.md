@@ -1,7 +1,55 @@
 # Known limitations and future improvements
 
-Recorded through Milestone 15 Audius technical integration. Each item notes the
+Recorded through Milestone 17 product-polish diagnostics. Each item notes the
 current behavior and a suggested follow-up.
+
+## Milestone 17 scope notes
+
+- **Operational logs are browser-console diagnostics, not a centralized sink.**
+  Failures emit structured `[togethertune]` warnings with an allowlisted event,
+  operation, reason, error name/code, and bounded numeric context. Chat bodies,
+  track titles, names, emails, room/invite IDs, tokens, URLs, and raw error text
+  are not logged. No remote telemetry, retention, or alerting is configured.
+- **Drift correction logging is throttled.** A local correction emits at most one
+  `playback.drift_corrected` warning per 10 seconds so a persistent offset cannot
+  flood the console.
+- **Keyboard and screen-reader paths are explicit.** Queue and playlist reordering
+  use up/down buttons as the drag-and-drop alternative; the playback slider exposes
+  a formatted `aria-valuetext`; track changes are announced politely; and the skip
+  link moves keyboard focus into `main` via `tabIndex={-1}`.
+- **Hosted/manual release gates remain open.** Automated tests run against local
+  Supabase and headless browsers. Hosted Realtime settings, two physical output
+  devices, and production provider/legal review still require the manual checklist
+  and sign-off.
+
+## Milestone 16 scope notes
+
+- **Playback sync is measured, not sample-accurate.** While playing, each client
+  samples local adapter drift once per second against the clock-skew-corrected
+  authoritative estimate. The healthy target is at most 1 second of drift; a local
+  seek correction runs only when drift exceeds 2 seconds. The visible sync badge
+  reports “In sync” or “Resyncing.”
+- **Pause snapshots the playhead.** The server keeps play/pause non-moving, so the
+  client sends the estimated position as a seek when pausing. A reload or reconnect
+  therefore restores the frozen position instead of jumping back to the last
+  play/seek anchor.
+- **Unchanged tracks stay loaded.** Play, pause, and seek reuse the active provider
+  adapter; the client reloads or re-resolves a stream only when the catalog key
+  changes or the provider adapter itself requires a refresh.
+- **Reconnect and tab wake trigger a resync.** Realtime resubscribe, `online`, and a
+  hidden-to-visible transition fetch the latest playback row. Realtime events older
+  than the current revision remain ignored.
+- **Artificial latency is covered in the default two-browser journey.** B’s
+  playback RPC is delayed by 400 ms. The test asserts both clients report finite
+  drift within the 1-second healthy target, the remote pause freezes within the
+  2-second tolerance, and a paused reload restores position within 2 seconds.
+- **Both members may control playback.** There is no host/DJ mode. The server
+  revision is authoritative and the losing concurrent writer resyncs; database
+  tests cover stale-revision rejection and serialized concurrent writes.
+- **A non-Sample provider notice is shown in the room.** Audius playback remains
+  experimental and conditional. Each listener uses their own official stream, so
+  buffering, autoplay rejection, non-seekable streams, and network conditions can
+  still widen drift beyond the healthy target.
 
 ## Milestone 15 scope notes
 
@@ -34,9 +82,10 @@ current behavior and a suggested follow-up.
   source links.
 - **Two-browser Audius playback is validated only in headless browsers.** Gated
   Playwright tests load a real Audius track in two independent sessions and verify
-  track convergence, play/pause, seek propagation, and reload restore. Audibility on
-  separate output devices, autoplay behavior on user gestures, drift under network
-  latency, and end-of-track behavior remain Milestone 16 work.
+  track convergence, play/pause, seek propagation, and reload restore. M16 adds
+  drift sampling and reconnect coverage for sample playback. Audibility on separate
+  output devices, autoplay behavior on user gestures, and live Audius end-of-track
+  behavior remain unverified.
 
 ## Milestone 14 scope notes
 
@@ -102,11 +151,11 @@ current behavior and a suggested follow-up.
   Milestone 15.2 added the Audius search, resolution, stream, and playback path. The
   default suite still uses bundled sample tracks; `AUDIUS_LIVE_E2E=1` and
   `AUDIUS_EXPIRY_E2E=1` exercise real two-browser Audius playback and client-TTL URL
-  refresh. Audibility, autoplay on user gestures, drift correction, and end-of-track
-  behavior remain Milestone 16 work. Server-signature expiry is not tested end to
-  end because current content nodes accept signatures for 48 hours; refresh,
-  retry-once recovery, stale-request races, and paused-intent preservation are
-  covered by unit tests.
+  refresh. Audibility, autoplay on user gestures, and live Audius end-of-track
+  behavior remain unverified. Server-signature expiry is not tested end to end
+  because current content nodes accept signatures for 48 hours; refresh, retry-once
+  recovery, stale-request races, and paused-intent preservation are covered by unit
+  tests.
 - **Hosted Realtime is not yet verified end to end.** Private channel policies are
   installed by the Realtime migrations and pass the local Playwright suite, but
   enforcement on a hosted project also requires two dashboard settings (disable
@@ -148,8 +197,9 @@ current behavior and a suggested follow-up.
   `206 Partial Content`, `audio/mpeg`, and `accept-ranges: bytes` on one track, but a
   separate earlier test returned `200` and ignored Range. Content nodes currently
   accept `cidstream` signatures for up to 48 hours, so the client's 5-minute TTL is a
-  conservative refresh policy rather than a server-enforced expiry. Seeking and
-  drift behavior must be measured per stream in Milestone 16.
+  conservative refresh policy rather than a server-enforced expiry. Seeking still
+  varies per stream, and Audius buffering can widen drift beyond the sample-playback
+  target.
 - **Rooms are two-person.** `create_room` defaults `max_members` to 2; larger rooms
   would require a product and RLS review.
 - **Presence is advisory.** Online status is derived from Realtime presence and is

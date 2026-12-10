@@ -1,6 +1,12 @@
 import type { MusicTrack } from "@togethertune/shared";
 import { useEffect, useMemo, useState } from "react";
 
+import {
+  classifyOperationalError,
+  errorCodeOf,
+  errorNameOf,
+  logOperationalEvent,
+} from "../../lib/operationalLog";
 import { getMusicProvider, resolveMusicTrack } from "./registry";
 
 export type ResolvedTrackMap = Readonly<Record<string, MusicTrack | null>>;
@@ -35,7 +41,18 @@ export function useMusicTracks(
         }
         try {
           await provider.resolveTrackAsync(key, controller.signal);
-        } catch {
+        } catch (err) {
+          if (controller.signal.aborted) {
+            return;
+          }
+          logOperationalEvent("provider.resolve_failed", {
+            channel: "music",
+            operation: "resolve_track",
+            provider: track?.provider,
+            reason: classifyOperationalError(err),
+            errorName: errorNameOf(err),
+            errorCode: errorCodeOf(err),
+          });
           return;
         }
       }),

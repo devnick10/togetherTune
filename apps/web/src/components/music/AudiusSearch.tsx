@@ -1,6 +1,12 @@
 import type { MusicTrack } from "@togethertune/shared";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
+import {
+  classifyOperationalError,
+  errorCodeOf,
+  errorNameOf,
+  logOperationalEvent,
+} from "../../lib/operationalLog";
 import { getSearchableMusicProviders } from "../../features/music/registry";
 import { TrackSourceLink } from "./TrackSourceLink";
 
@@ -57,6 +63,14 @@ export function AudiusSearch({
       if (controller.signal.aborted) {
         return;
       }
+      logOperationalEvent("provider.search_failed", {
+        channel: "music",
+        operation: "search",
+        provider: "audius",
+        reason: classifyOperationalError(err),
+        errorName: errorNameOf(err),
+        errorCode: errorCodeOf(err),
+      });
       setResults([]);
       setError(err instanceof Error ? err.message : "Audius search failed.");
     } finally {

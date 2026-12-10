@@ -10,8 +10,13 @@ import {
   idleState,
   isNewerRevision,
   normalizeServerRow,
+  pausePlaybackCommand,
+  playbackDriftMs,
+  playbackSyncLabel,
+  PLAYBACK_DRIFT_CORRECTION_MS,
   shouldAdoptEvent,
   shouldCommitRpcResult,
+  shouldCorrectPlaybackDrift,
 } from "./state";
 import type { PlaybackState, ServerPlaybackRow } from "./types";
 
@@ -386,5 +391,58 @@ describe("estimatedPosition", () => {
       mid?.durationMs,
     );
     expect(result).toBeLessThanOrEqual(mid?.durationMs ?? 0);
+  });
+});
+
+describe("pausePlaybackCommand", () => {
+  it("snapshots the estimated playhead instead of the last play anchor", () => {
+    const playing = state({
+      status: "playing",
+      trackId: "sample-tone-440",
+      positionMs: 10_000,
+      updatedAt: "2026-10-12T00:00:00.000Z",
+    });
+    expect(pausePlaybackCommand(playing, Date.parse("2026-10-12T00:00:30.000Z"), 120_000)).toEqual({
+      status: "paused",
+      seekTo: 40_000,
+    });
+  });
+
+  it("does not send a seek when playback is not running or is still at zero", () => {
+    expect(pausePlaybackCommand(state({ status: "paused" }), 1_000)).toEqual({
+      status: "paused",
+    });
+    expect(
+      pausePlaybackCommand(
+        state({
+          status: "playing",
+          trackId: "sample-tone-440",
+          updatedAt: "2026-10-12T00:00:00.000Z",
+        }),
+        Date.parse("2026-10-12T00:00:00.000Z"),
+        120_000,
+      ),
+    ).toEqual({ status: "paused" });
+  });
+});
+
+describe("drift helpers", () => {
+  it("reports local position ahead of the authoritative estimate as positive", () => {
+    expect(playbackDriftMs(10_000, 10_250)).toBe(250);
+    expect(playbackDriftMs(10_000, 9_500)).toBe(-500);
+  });
+
+  it("only corrects beyond the hard threshold", () => {
+    expect(shouldCorrectPlaybackDrift(PLAYBACK_DRIFT_CORRECTION_MS)).toBe(false);
+    expect(shouldCorrectPlaybackDrift(-PLAYBACK_DRIFT_CORRECTION_MS)).toBe(false);
+    expect(shouldCorrectPlaybackDrift(PLAYBACK_DRIFT_CORRECTION_MS + 1)).toBe(true);
+    expect(shouldCorrectPlaybackDrift(-PLAYBACK_DRIFT_CORRECTION_MS - 1)).toBe(true);
+  });
+
+  it("labels healthy drift as in sync and larger drift as resyncing", () => {
+    expect(playbackSyncLabel(null)).toBeNull();
+    expect(playbackSyncLabel(999)).toBe("In sync");
+    expect(playbackSyncLabel(-1_000)).toBe("In sync");
+    expect(playbackSyncLabel(1_001)).toBe("Resyncing");
   });
 });

@@ -8,6 +8,11 @@ import type {
   UpdatePlaybackArgs,
 } from "./types";
 
+/** Healthy local drift target while playing, used for the visible sync status. */
+export const PLAYBACK_SYNC_TOLERANCE_MS = 1_000;
+/** Hard threshold that triggers a local seek back to the authoritative estimate. */
+export const PLAYBACK_DRIFT_CORRECTION_MS = 2_000;
+
 export function normalizeServerRow(row: ServerPlaybackRow): PlaybackState {
   const offset =
     typeof row.server_now === "string" && !Number.isNaN(Date.parse(row.server_now))
@@ -199,4 +204,36 @@ export function estimatedPosition(
   const estimated = state.positionMs + elapsed;
   const cap = durationMs && durationMs > 0 ? durationMs : MAX_PLAYBACK_POSITION_MS;
   return Math.max(0, Math.min(cap, estimated));
+}
+
+/** Positive drift means the local adapter is ahead of the authoritative estimate. */
+export function playbackDriftMs(expectedPositionMs: number, actualPositionMs: number): number {
+  return Math.round(actualPositionMs - expectedPositionMs);
+}
+
+export function shouldCorrectPlaybackDrift(driftMs: number): boolean {
+  return Math.abs(driftMs) > PLAYBACK_DRIFT_CORRECTION_MS;
+}
+
+export function playbackSyncLabel(driftMs: number | null): "In sync" | "Resyncing" | null {
+  if (driftMs === null) {
+    return null;
+  }
+  return Math.abs(driftMs) <= PLAYBACK_SYNC_TOLERANCE_MS ? "In sync" : "Resyncing";
+}
+
+/**
+ * Pausing must snapshot the current playhead; the server deliberately keeps
+ * play/pause non-moving, so the client sends the estimated position as a seek.
+ */
+export function pausePlaybackCommand(
+  state: PlaybackState,
+  nowMs: number,
+  durationMs?: number | null,
+): PlaybackCommand {
+  if (state.status !== "playing") {
+    return { status: "paused" };
+  }
+  const positionMs = Math.round(estimatedPosition(state, nowMs, durationMs));
+  return positionMs > 0 ? { status: "paused", seekTo: positionMs } : { status: "paused" };
 }

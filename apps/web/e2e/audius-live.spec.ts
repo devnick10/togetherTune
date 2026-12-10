@@ -150,6 +150,8 @@ test("live Audius: two browser sessions play and stay coordinated", async ({
     await expect(pageB.getByLabel("Switch track")).toHaveValue(`audius:${track.id}`, {
       timeout: 20_000,
     });
+    await expect(pageA.getByText(/Experimental provider:/)).toBeVisible();
+    await expect(pageB.getByText(/Experimental provider:/)).toBeVisible();
 
     await expect.poll(() => streamRequestsA.length, { timeout: 20_000 }).toBeGreaterThan(0);
     await expect.poll(() => streamRequestsB.length, { timeout: 20_000 }).toBeGreaterThan(0);
