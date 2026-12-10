@@ -1304,6 +1304,56 @@ local Realtime presence cold-start flake. Remaining M15 work: two-browser Audius
 playback validation, attribution polish, and legal/product review before any
 production synchronized-listening claim.
 
+**Plan (2026-12-10, M15.4 not started):** Validate the committed M15.2-M15.3
+foundation with real browsers and finish user-facing attribution. Do not add more
+retry architecture unless real testing exposes a concrete defect.
+
+Workstream A — real two-browser Audius playback:
+
+- Use two independent authenticated browser sessions, both room members, with a
+  known playable Audius search result.
+- Verify both members independently load the same track, play, pause, seek, change
+  tracks, reach the end, refresh, and re-enter the room.
+- Record observed drift, autoplay behavior, buffering/end-of-track behavior, and
+  any provider-node differences. Manual evidence is acceptable where headless
+  audio is not meaningful; add automation only for deterministic assertions.
+- Acceptance: both clients converge on the same track and playback intent; stale
+  events do not overwrite newer state; reconnect restores track, queue, and
+  position; provider limitations are documented.
+
+Workstream B — genuine expired-stream recovery:
+
+- Capture a real signed stream resolution without logging or persisting the full
+  URL, wait for the approximately 5-minute signature window, then trigger playback
+  after expiry.
+- Verify the adapter fetches a fresh URL before or after the media failure, retries
+  at most once, starts from the intended position, and still preserves pause intent.
+- If refresh cannot recover, verify the user sees an actionable error rather than a
+  silent failure or retry loop.
+- Acceptance: an actually expired URL is recovered using a new signed URL; the stale
+  URL is never reused after expiry; the retry-once boundary is observed.
+
+Workstream C — attribution and source-link polish:
+
+- Show Audius title, creator, and a clear “via Audius”/source link in playback,
+  queue, playlists, room social/reactable labels, and recent listening where the
+  metadata is available.
+- Use the resolved `sourceUrl` with safe external-link attributes and accessible
+  labels; omit the link when metadata is unavailable or the provider is Sample.
+- Keep nullable-metadata fallbacks readable and avoid exposing signed stream URLs.
+- Acceptance: attribution is visible and keyboard accessible in all track surfaces;
+  Sample Audio presentation is unchanged; no persisted provider metadata is added.
+
+Guardrails: keep the Sample provider unchanged; no audio proxying, downloading, or
+persistent stream URLs; no hosted Supabase changes or production deployment; test
+both partners with independent browser sessions; document limitations found; keep
+Audius marked conditional until legal/product review.
+
+Out of scope: new retry/refresh mechanisms beyond fixing defects proven by M15.4
+testing, durable Audius metadata, and any claim that technical validation equals
+legal clearance. M15.4 passing does not make Audius production-ready for
+synchronized listening.
+
 ### Milestone 16 — Real-provider synchronization and two-user reliability
 
 **Goal:** Validate synchronized playback with the selected provider, not only with
