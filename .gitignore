@@ -18,6 +18,9 @@ test-results
 playwright-report
 blob-report
 
+# Local database backups
+backups/
+
 # Turbo
 .turbo
 
