@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
+import { logOperationalEvent } from "../../lib/operationalLog";
 import { acquireRealtimeChannel, releaseRealtimeChannel } from "../../lib/realtimeChannel";
 import { getSupabaseClient } from "../../lib/supabase";
 import { roomKeys } from "./keys";
@@ -53,7 +54,14 @@ export function useRoomRealtimeSync(roomId: string | undefined): void {
             void queryClient.invalidateQueries({ queryKey: roomKeys.members(roomId) });
           },
         )
-        .subscribe();
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") {
+            void queryClient.invalidateQueries({ queryKey: roomKeys.detail(roomId) });
+            void queryClient.invalidateQueries({ queryKey: roomKeys.members(roomId) });
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            logOperationalEvent("room.channel_error", { channel: "room", status });
+          }
+        });
     });
 
     return () => {

@@ -28,11 +28,17 @@ Migrations live in `supabase/migrations` and are applied in filename order.
   Level Security, and installs a trigger that creates a profile whenever a new
   `auth.users` row is inserted.
 
-Apply migrations to a linked project:
+Apply migrations to a linked hosted project (current CLI versions default to the
+local database, so pass `--remote`):
 
 ```sh
-supabase db push
+pnpm dlx supabase@latest link --project-ref <project-ref>
+pnpm dlx supabase@latest db push --dry-run --remote
+pnpm dlx supabase@latest db push --remote
 ```
+
+See `docs/deployment.md` for the safe production sequence: preflight, manual
+backup, apply, verification, and rollback guidance.
 
 Never edit an already-applied migration; add a new one instead.
 

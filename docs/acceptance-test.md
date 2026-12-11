@@ -33,7 +33,8 @@ audio steps below.
 
 ## Prerequisites
 
-1. Apply every migration to the target project (`supabase db push`) — the hosted
+1. Apply every migration to the target project
+   (`pnpm dlx supabase@latest db push --remote`) — the hosted
    project still needs the social, pgcrypto, security-hardening, Realtime,
    playlist, queue, and room-chat migrations.
 2. Complete the hosted Realtime settings described in `supabase/README.md`:

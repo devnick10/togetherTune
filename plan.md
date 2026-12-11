@@ -1455,14 +1455,18 @@ returns a non-seekable stream remain documented limitations.
 
 **Goal:** Finish the shared listening experience and verify it end to end.
 
-**Status (2026-12-10, in progress):** Automated diagnostics and accessibility
-polish are implemented. The browser emits privacy-bounded operational events for
-playback/provider, queue, playlist, chat, and provider failures, with recovery
-documented in `docs/operations.md` and the architecture summarized in
-`docs/architecture.md`. Keyboard queue reordering, slider value text, polite track
-announcements, and a focusable skip-link target are covered by the two-session
-E2E. The hosted two-device manual acceptance and production provider/legal review
-remain open release gates.
+**Status (2026-12-11, in progress — automated scope done, owner post-deploy
+checks pending):** Automated diagnostics and accessibility polish are
+implemented. The browser emits privacy-bounded operational events for
+playback/provider, queue, playlist, chat, room-channel, and provider failures,
+with recovery documented in `docs/operations.md` and the architecture summarized
+in `docs/architecture.md`. Keyboard queue reordering, slider value text, polite
+track announcements, and a focusable skip-link target are covered by the
+two-session E2E. Room membership/header sync now refetches on Realtime subscribe
+(including reconnect) and logs channel errors, fixing an intermittent stale
+member list. A production deployment runbook is ready in `docs/deployment.md`.
+The hosted two-device manual acceptance and production provider/legal review
+remain open gates; the owner will perform the two-user checks after deployment.
 
 Tasks:
 
@@ -1494,16 +1498,17 @@ Acceptance criteria:
 - The project does not claim free full-track playback unless provider and two-user
   tests demonstrate it.
 
-**Progress verification (2026-12-10):** `docs/architecture.md` and
-`docs/operations.md` now cover topology, database/security boundaries, provider
-constraints, deployment, diagnostic events, and recovery. The logger allowlist is
-unit-tested so chat bodies, titles, names, emails, IDs, tokens, URLs, and raw error
-text cannot be recorded. Typecheck, lint, build, format, 44 shared + 191 web tests,
-the default Playwright suite (4/4, 2 gated skipped), the full database RLS/RPC
-suite, live two-browser Audius (1/1), and the 5.2-minute client-TTL refresh (1/1)
-passed. Remaining release gates: hosted Realtime settings, two physical-device
-audio checks, hosted manual sign-off, and production provider/legal review. M18 and
-M19 are not defined in this plan.
+**Progress verification (2026-12-11):** Re-ran the full local suite on
+`5237cb2` + the room-channel reliability fix: `pnpm typecheck`, `pnpm lint`,
+`pnpm format:check`, `pnpm build`, `pnpm test` (44 shared + 191 web),
+`bash scripts/db-tests/run.sh` (all RLS/RPC/security assertions), and
+`pnpm e2e` (4 passed, 2 gated Audius skipped). The two-user journey also passed
+4 consecutive runs, including 3 repeats after the fix. Security review confirmed
+all `SECURITY DEFINER` functions set `search_path`, no views are exposed, and no
+`anon`/`public` grants exist. Remaining gates are owner actions after release:
+hosted Realtime dashboard settings (explicit approval), two-device audible audio,
+and a separate Audius legal/product decision. No new milestones are planned; the
+project is in completion mode.
 
 ### Existing provider research notes
 

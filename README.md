@@ -38,6 +38,8 @@ email-confirmation settings.
   security, providers, and deployment.
 - [`docs/operations.md`](docs/operations.md) — diagnostic events, privacy
   boundaries, dependency limits, and recovery procedures.
+- [`docs/deployment.md`](docs/deployment.md) — production deployment runbook for
+  the personal two-user app (hosting, migrations, backups, rollback, smoke test).
 - [`docs/acceptance-test.md`](docs/acceptance-test.md) — manual two-session
   release checklist (presence, playback, queue, reconnection, mobile, security).
 - [`docs/known-limitations.md`](docs/known-limitations.md) — current limitations
@@ -118,8 +120,14 @@ separate from development:
 - `VITE_SUPABASE_PUBLISHABLE_KEY` — the production publishable/anon key only.
 
 Never configure a service-role key; the app refuses to start if it detects one.
-Before deploying, apply all migrations and complete the hosted Realtime settings
-listed in `supabase/README.md`.
+Before deploying, apply all migrations to the hosted project and complete the
+hosted Realtime settings listed in `supabase/README.md`. Note that current
+Supabase CLI versions target the local database by default, so use
+`pnpm dlx supabase@latest db push --remote`.
+
+See [`docs/deployment.md`](docs/deployment.md) for the complete step-by-step
+runbook, including backups, preflight checks, hosting configuration, rollback,
+and the post-deploy smoke test.
 
 ## Environment variables
 
